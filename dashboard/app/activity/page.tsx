@@ -31,7 +31,7 @@ export default function ActivityPage() {
           <div className="flex flex-wrap items-center gap-3">
             <Button busy={run.busy} onClick={() => void run.go()}>Check all data</Button>
             <p role="status" className="text-[13px] text-soft">
-              {run.busy ? "Reading every page, record and index" : check?.ok ? `No problems in ${check.pages.toLocaleString("en")} pages, ${check.records.toLocaleString("en")} records and ${check.indexEntries.toLocaleString("en")} index entries (${check.ms} ms)` : ""}
+              {run.busy ? "Reading every page, row and index" : check?.ok ? `No problems in ${check.pages.toLocaleString("en")} pages, ${check.records.toLocaleString("en")} records and ${check.indexEntries.toLocaleString("en")} index entries (${check.ms} ms)` : ""}
             </p>
           </div>
           <Problem error={run.error} />

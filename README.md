@@ -23,16 +23,19 @@ You need a recent [Rust](https://rustup.rs) (1.89 at least; tested with 1.99) an
 npm --prefix dashboard ci && npm --prefix dashboard run build
 cargo install --locked --path crates/cli
 
-mkdir my-data && cd my-data
-easydb init      # prints your admin key once: save it
-easydb start
+easydb open shop
 ```
+
+That is all. It creates a database in the folder `shop`, starts it and opens the dashboard, already signed in. Choose **New table**, pick a ready-made one or your own columns, then type rows straight into the table.
+
+![Making a table from a ready-made one](docs/images/new-table.png)
 
 If `easydb` is an unknown command, [add Cargo's folder to your PATH](docs/INSTALLATION.md).
 
-Open <http://localhost:8080> and sign in with the admin key. In another terminal, in the same folder:
+You can do the same with sentences:
 
 ```sh
+cd shop
 easydb query 'add customer with name "Rahul" and city "Sirsa"'
 easydb query 'show all customers'
 ```

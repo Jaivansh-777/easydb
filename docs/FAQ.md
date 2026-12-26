@@ -22,7 +22,7 @@ No. Add one when you know what your data looks like. It catches mistakes, and in
 You cannot. Store the id of one record in the other and make two calls, or keep the related data inside the record.
 
 **I lost my admin key.**
-On the machine that runs EasyDB, in the same folder: `easydb keys create me --admin`. Then revoke the old one.
+On the machine that runs EasyDB you do not need it: run `easydb open` in the database's folder. For a new key, run `easydb keys create me --admin` there, then revoke the old one.
 
 **It says the database is already open.**
 Another EasyDB is using the folder. Run `easydb stop`.

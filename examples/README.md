@@ -10,7 +10,7 @@ Three small apps that use EasyDB the way a real site would: visitors talk to the
 
 ## Run them
 
-Start EasyDB in its own folder, then here:
+Start EasyDB in its own folder. If you have no admin key, run `easydb keys create examples --admin` there. Then here:
 
 ```sh
 npm install

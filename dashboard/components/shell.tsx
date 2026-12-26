@@ -8,7 +8,7 @@ import { Button, cx, IconButton, Input, Labelled, NoteProvider, Problem, useActi
 
 const nav = [
   ["/", "Overview", LayoutGrid],
-  ["/collections", "Collections", Database],
+  ["/collections", "Tables", Database],
   ["/playground", "Playground", TerminalSquare],
   ["/keys", "Keys and access", KeyRound],
   ["/backups", "Backups", Archive],
@@ -20,27 +20,35 @@ const nav = [
 export function Shell({ children }: { children: ReactNode }) {
   const [state, set] = useState<"checking" | "in" | "out" | ApiError>("checking");
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState("EasyDB");
   const path = usePathname();
-  const check = () => {
+  const check = async () => {
     set("checking");
-    api<Status>("GET", "/status").then(() => set("in"), (e: ApiError) => set(e.code === "UNAUTHORIZED" ? "out" : e));
+    // `easydb open` adds a code that signs in once. Remove it from the address before using it.
+    const code = /^#code=(\w+)$/.exec(location.hash)?.[1];
+    if (code) {
+      history.replaceState(null, "", location.pathname);
+      // A used or old code is no problem when this browser is already signed in.
+      await request("POST", "/session", { code }).catch(() => {});
+    }
+    api<Status>("GET", "/status").then((s) => { setName(s.name); set("in"); }, (e: ApiError) => set(e.code === "UNAUTHORIZED" ? "out" : e));
   };
   useEffect(() => {
-    check();
+    void check();
     return onSignedOut(() => set("out"));
   }, []);
   useEffect(() => setOpen(false), [path]);
 
   if (state === "checking") return <p className="p-8 text-[13px] text-soft" role="status">Connecting to EasyDB</p>;
-  if (state === "out") return <SignIn done={() => set("in")} />;
-  if (state !== "in") return <main className="mx-auto mt-[20vh] max-w-md px-5"><Problem error={state} retry={check} /></main>;
+  if (state === "out") return <SignIn done={() => void check()} />;
+  if (state !== "in") return <main className="mx-auto mt-[20vh] max-w-md px-5"><Problem error={state} retry={() => void check()} /></main>;
   return (
     <NoteProvider>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-ink focus:px-3 focus:py-2 focus:text-page">Skip to content</a>
       <div className="min-h-dvh md:grid md:grid-cols-[13.5rem_minmax(0,1fr)]">
         <aside className="border-line bg-side max-md:border-b md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:border-r">
           <div className="flex items-center justify-between px-4 py-3">
-            <Link href="/" className="text-[15px] font-semibold tracking-tight">EasyDB</Link>
+            <Link href="/" title={name} className="truncate text-[15px] font-semibold tracking-tight">{name}</Link>
             <IconButton label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="md:hidden" onClick={() => setOpen(!open)}>{open ? <X size={18} /> : <Menu size={18} />}</IconButton>
           </div>
           <div className={cx("flex-1 flex-col justify-between px-2 pb-3 md:flex", open ? "flex" : "hidden")}>
@@ -96,7 +104,7 @@ function SignIn({ done }: { done: () => void }) {
     <main className="mx-auto mt-[18vh] w-[min(24rem,calc(100vw-2.5rem))]">
       <h1 className="text-2xl font-semibold tracking-tight">Sign in to EasyDB</h1>
       <form className="mt-6 grid gap-4" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-        <Labelled label="Admin key" note={<>It was shown when you ran <code className="font-mono">easydb init</code>. Lost it? Run <code className="font-mono">easydb keys create me --admin</code></>}>
+        <Labelled label="Admin key" note={<>On your own computer you need no key: run <code className="font-mono">easydb open</code> in the database&apos;s folder. To make a new key, run <code className="font-mono">easydb keys create me --admin</code></>}>
           {(id) => <Input id={id} type="password" name="key" autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} autoFocus required className="font-mono" />}
         </Labelled>
         <Problem error={error} />

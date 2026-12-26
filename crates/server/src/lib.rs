@@ -45,6 +45,8 @@ pub struct App {
     auth: auth::Auth,
     config: RwLock<Config>,
     config_path: Option<PathBuf>,
+    /// Browsers share cookies between ports, so each database needs its own cookie name.
+    cookie: String,
     activity: Activity,
     started: Instant,
     stop: Notify,
@@ -98,7 +100,13 @@ impl App {
                 ..Options::default()
             },
         )?;
+        let folder = std::path::absolute(&config.data_dir)?;
+        let cookie = format!(
+            "easydb_session_{}",
+            auth::short_id(&folder.to_string_lossy())
+        );
         Ok(Arc::new(App {
+            cookie,
             db,
             auth: auth::Auth::open(system, local_token)?,
             config: RwLock::new(config),
@@ -107,6 +115,13 @@ impl App {
             started: Instant::now(),
             stop: Notify::new(),
         }))
+    }
+
+    /// People know a database by the name of its folder.
+    fn name(&self) -> String {
+        let folder = self.config_path.as_deref().and_then(Path::parent);
+        let name = folder.and_then(Path::file_name);
+        name.map_or("EasyDB".into(), |n| n.to_string_lossy().into_owned())
     }
 
     pub fn new_token() -> Result<String> {

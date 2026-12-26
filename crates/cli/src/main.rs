@@ -23,6 +23,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open a database in your browser, creating it first if needed: easydb open shop
+    Open {
+        /// The database's folder. Without it, the database in this folder is opened
+        folder: Option<PathBuf>,
+        /// Print the sign-in link instead of starting a browser
+        #[arg(long)]
+        no_browser: bool,
+    },
     /// Create a new database in this folder
     Init,
     /// Start the database, the API and the dashboard
@@ -148,6 +156,7 @@ fn execute(cli: &Cli) -> Result<(), Fail> {
     let connect = || Client::connect(&load(&cli.config)?);
     match &cli.command {
         Command::Version => println!("easydb {}", env!("CARGO_PKG_VERSION")),
+        Command::Open { folder, no_browser } => open(&cli.config, folder.as_deref(), *no_browser)?,
         Command::Init => init(&cli.config)?,
         Command::Start { background, host } => start(&cli.config, *background, host.as_deref())?,
         Command::Stop => stop(&load(&cli.config)?)?,
@@ -188,12 +197,97 @@ fn execute(cli: &Cli) -> Result<(), Fail> {
     Ok(())
 }
 
+/// From nothing to a signed-in dashboard in one step.
+fn open(config: &Path, folder: Option<&Path>, no_browser: bool) -> Result<(), Fail> {
+    let path = folder.map_or_else(|| config.to_path_buf(), |f| f.join(CONFIG_FILE));
+    if !path.exists() {
+        let Some(folder) = folder else {
+            return Err(Fail::new("There is no database in this folder")
+                .hint("Create one with a name you like: easydb open shop"));
+        };
+        std::fs::create_dir_all(folder)
+            .map_err(|e| Fail::new(format!("Cannot create {}: {e}", folder.display())))?;
+        let mut config = Config::default();
+        (config.dashboard_port, config.api_port) = free_ports()?;
+        create(&path, &config)?;
+        println!("Created the database {}", folder.display());
+    }
+    let config = load(&path)?;
+    if running(&config).is_none() {
+        if !config.data_dir.join("data.edb").exists() {
+            return Err(Fail::new("There is no database here yet").hint("Run: easydb init"));
+        }
+        start_in_background(&path, &config, None)?;
+    }
+    let client = Client::connect(&config)?;
+    let Client::Running { dashboard, .. } = &client else {
+        return Err(Fail::new("EasyDB stopped again").hint("Try: easydb start"));
+    };
+    if !easydb_server::dashboard_built() {
+        return Err(Fail::new("This build does not include the dashboard")
+            .hint("Build it first. See docs/INSTALLATION.md"));
+    }
+    let made = client.call("POST", "/v1/login-code", Json::Null)?;
+    // The part after # is never sent over the network or written to a log.
+    let link = format!("{dashboard}/#code={}", made["code"].as_str().unwrap_or(""));
+    if no_browser {
+        println!("Open this link within a minute. It works once:\n\n  {link}");
+    } else if browse(&link) {
+        println!("Opened {dashboard} in your browser");
+        println!(
+            "It keeps running. To stop it: easydb stop --config {}",
+            path.display()
+        );
+    } else {
+        println!("No browser could be started. Open this link within a minute:\n\n  {link}");
+    }
+    Ok(())
+}
+
+fn browse(link: &str) -> bool {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let null = std::process::Stdio::null;
+    std::process::Command::new(program)
+        .arg(link)
+        .stdin(null())
+        .stdout(null())
+        .stderr(null())
+        .spawn()
+        .is_ok()
+}
+
+/// Two neighbouring free ports, so several databases can run at the same time.
+fn free_ports() -> Result<(u16, u16), Fail> {
+    let free = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok();
+    (8080..8280)
+        .step_by(2)
+        .find(|&p| free(p) && free(p + 1))
+        .map(|p| (p, p + 1))
+        .ok_or_else(|| Fail::new("No free ports between 8080 and 8280"))
+}
+
 fn init(path: &Path) -> Result<(), Fail> {
     if path.exists() {
         return Err(Fail::new(format!("{} already exists", path.display()))
             .hint("This folder already has a database. Start it with: easydb start"));
     }
-    let config = Config::default();
+    let app = create(path, &Config::default())?;
+    println!("Created {}", path.display());
+    if let Some(k) = app.first_key()? {
+        println!("\nYour admin key (shown only once, so save it now):\n\n  {k}\n");
+        println!("Use it to sign in to the dashboard. Never put it inside a web page.");
+    }
+    println!("\nNext: easydb start");
+    Ok(())
+}
+
+fn create(path: &Path, config: &Config) -> Result<std::sync::Arc<App>, Fail> {
     let folder = path
         .parent()
         .unwrap_or(Path::new(""))
@@ -212,16 +306,9 @@ fn init(path: &Path) -> Result<(), Fail> {
         None,
         &App::new_token()?,
     )?;
-    let key = app.first_key()?;
     std::fs::write(folder.join(".gitignore"), "*\n").map_err(easydb_engine::Error::from)?;
     config.save(path)?;
-    println!("Created {} and {}", path.display(), folder.display());
-    if let Some(k) = key {
-        println!("\nYour admin key (shown only once, so save it now):\n\n  {k}\n");
-        println!("Use it to sign in to the dashboard. Never put it inside a web page.");
-    }
-    println!("\nNext: easydb start");
-    Ok(())
+    Ok(app)
 }
 
 fn start(path: &Path, background: bool, host: Option<&str>) -> Result<(), Fail> {
@@ -238,7 +325,16 @@ fn start(path: &Path, background: bool, host: Option<&str>) -> Result<(), Fail> 
         return Err(Fail::new("There is no database here yet").hint("Run: easydb init"));
     }
     if background {
-        return start_in_background(path, &config, host);
+        start_in_background(path, &config, host)?;
+        if let Some(r) = running(&config) {
+            println!(
+                "EasyDB is running\n  API        {}\n  Dashboard  {}\n  Log        {}\n\nStop it with: easydb stop",
+                r.api,
+                r.dashboard,
+                config.data_dir.join("server.log").display()
+            );
+        }
+        return Ok(());
     }
     let open_to_network = !["127.0.0.1", "localhost", "::1"].contains(&config.host.as_str());
     let absolute = std::path::absolute(path).map_err(|e| Fail::new(e.to_string()))?;
@@ -291,13 +387,7 @@ fn start_in_background(path: &Path, config: &Config, host: Option<&str>) -> Resu
     let mut child = cmd.spawn().map_err(io)?;
     let begin = Instant::now();
     while begin.elapsed() < Duration::from_secs(60) {
-        if let Some(r) = running(config) {
-            println!(
-                "EasyDB is running\n  API        {}\n  Dashboard  {}\n  Log        {}\n\nStop it with: easydb stop",
-                r.api,
-                r.dashboard,
-                log.display()
-            );
+        if running(config).is_some() {
             return Ok(());
         }
         if child.try_wait().map_err(io)?.is_some() {

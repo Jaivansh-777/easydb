@@ -8,7 +8,7 @@ export type Collection = { name: string; records: number; strict: boolean; creat
 export type Action = "read" | "create" | "update" | "delete";
 export type Key = { id: string; name: string; admin: boolean; permissions: Record<string, Action[]>; createdAt: string; lastUsedAt: string | null; secret?: string };
 export type Status = {
-  version: string; uptimeSeconds: number; collections: number; records: number; dataBytes: number; freeBytes: number; walBytes: number;
+  name: string; version: string; uptimeSeconds: number; collections: number; records: number; dataBytes: number; freeBytes: number; walBytes: number;
   commits: number; checkpoints: number; recoveredCommits: number; writesStopped: boolean; requests: number; keys: number; dataDir: string;
 };
 export type Result = {
@@ -99,6 +99,13 @@ export function text(v: Json | undefined): string {
   if (d) return d.endsWith("T00:00:00.000Z") ? d.slice(0, 10) : d.replace("T", " ").replace(/(:00)?\.000Z$/, "Z");
   return typeof v === "object" ? JSON.stringify(v) : String(v);
 }
+
+/** The words people see. The API and the query language keep the short names. */
+export const typeNames: Record<FieldType, string> = { any: "Anything", string: "Text", number: "Number", boolean: "Yes or no", date: "Date", array: "List", object: "Group" };
+export const yesNo = (v: string) => (v === "true" ? "Yes" : v === "false" ? "No" : "");
+
+/** "Phone number" becomes phone_number, a name that also works in queries and code. */
+export const tidy = (name: string) => name.trim().replace(/\s+/g, "_");
 
 /** Turns what someone typed into a value of the given type, or explains why it cannot. */
 export function parse(input: string, type: FieldType): Json {

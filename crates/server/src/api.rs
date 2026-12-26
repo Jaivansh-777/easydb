@@ -19,7 +19,6 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::io::AsyncWriteExt;
 
-pub const COOKIE: &str = "easydb_session";
 const MAX_BATCH: usize = 1000;
 const MAX_UPLOAD: u64 = 4 << 30;
 
@@ -582,6 +581,7 @@ async fn status(State(app): Ctx, Extension(who): Who) -> Out {
         j["writesStopped"] = json!(s.writes_stopped);
         j["requests"] = json!(a.activity.total());
         j["keys"] = json!(a.auth.count());
+        j["name"] = json!(a.name());
         j["dataDir"] = json!(a.db.dir().display().to_string());
         Ok(Reply(j))
     })
@@ -871,16 +871,24 @@ async fn restore_backup(State(app): Ctx, Extension(who): Who, Path(name): Path<S
 
 // ---------------------------------------------------------------- sessions and middleware
 
-fn cookie(h: &HeaderMap) -> Option<&str> {
+fn cookie<'a>(app: &App, h: &'a HeaderMap) -> Option<&'a str> {
     let all = h
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok());
-    all.flat_map(|v| v.split(';'))
-        .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+    all.flat_map(|v| v.split(';')).find_map(|c| {
+        c.trim()
+            .strip_prefix(app.cookie.as_str())?
+            .strip_prefix('=')
+    })
 }
 
-fn set_cookie(h: &HeaderMap, token: &str, age: u32) -> [(header::HeaderName, String); 1] {
+fn set_cookie(
+    app: &App,
+    h: &HeaderMap,
+    token: &str,
+    age: u32,
+) -> [(header::HeaderName, String); 1] {
     let secure = if h.get("x-forwarded-proto").is_some_and(|v| v == "https") {
         "; Secure"
     } else {
@@ -888,7 +896,10 @@ fn set_cookie(h: &HeaderMap, token: &str, age: u32) -> [(header::HeaderName, Str
     };
     [(
         header::SET_COOKIE,
-        format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"),
+        format!(
+            "{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}",
+            app.cookie
+        ),
     )]
 }
 
@@ -911,18 +922,24 @@ fn from_dashboard(h: &HeaderMap) -> Result<(), ApiError> {
     }
 }
 
+async fn login_code(State(app): Ctx, Extension(who): Who) -> Out {
+    Ok(Reply(json!({ "code": app.auth.login_code(&who)? })))
+}
+
 async fn sign_in(State(app): Ctx, req: Request) -> Result<Response, ApiError> {
     from_dashboard(req.headers())?;
     let (from, headers) = (peer(&req), req.headers().clone());
     let Input(j) = Input::from_request(req, &()).await?;
     let limit = app.config.read().rate_limit_per_minute;
-    let token = app.auth.start_session(
-        j.get("key").and_then(Json::as_str).unwrap_or("").trim(),
-        &from,
-        limit,
-    )?;
+    let text = |k: &str| j.get(k).and_then(Json::as_str).map(str::trim);
+    let token = match text("code") {
+        Some(code) => app.auth.session_from_code(code, &from)?,
+        None => app
+            .auth
+            .start_session(text("key").unwrap_or(""), &from, limit)?,
+    };
     Ok((
-        set_cookie(&headers, &token, 12 * 3600),
+        set_cookie(&app, &headers, &token, 12 * 3600),
         Reply(json!({ "signedIn": true })),
     )
         .into_response())
@@ -930,11 +947,11 @@ async fn sign_in(State(app): Ctx, req: Request) -> Result<Response, ApiError> {
 
 async fn sign_out(State(app): Ctx, headers: HeaderMap) -> Result<Response, ApiError> {
     from_dashboard(&headers)?;
-    if let Some(t) = cookie(&headers) {
+    if let Some(t) = cookie(&app, &headers) {
         app.auth.end_session(t);
     }
     Ok((
-        set_cookie(&headers, "", 0),
+        set_cookie(&app, &headers, "", 0),
         Reply(json!({ "signedIn": false })),
     )
         .into_response())
@@ -945,7 +962,7 @@ fn identify(app: &App, req: &Request, dashboard: bool) -> Result<Principal, ApiE
     let limit = app.config.read().rate_limit_per_minute;
     if dashboard {
         from_dashboard(h)?;
-        return app.auth.session(cookie(h).unwrap_or(""), limit);
+        return app.auth.session(cookie(app, h).unwrap_or(""), limit);
     }
     let key = h
         .get(header::AUTHORIZATION)
@@ -1087,6 +1104,7 @@ pub fn router(app: Arc<App>, dashboard: bool) -> Router {
         .route("/collections/{c}/delete", post(delete_where))
         .route("/keys", get(list_keys).post(create_key))
         .route("/keys/{id}", patch(patch_key).delete(revoke_key))
+        .route("/login-code", post(login_code))
         .route("/activity", get(activity))
         .route("/check", post(check))
         .route("/settings", get(get_settings).patch(patch_settings))

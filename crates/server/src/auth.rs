@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 
 const SESSION_LIFE: Duration = Duration::from_secs(12 * 3600);
+/// A sign-in link from `easydb open` works once, and only for a minute.
+const CODE_LIFE: Duration = Duration::from_secs(60);
+/// The CLI on this machine, or a dashboard session it opened.
+const LOCAL: &str = "local";
 const MAX_FAILED_LOGINS_PER_MINUTE: u32 = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,6 +117,11 @@ fn hash(secret: &str) -> String {
         .collect()
 }
 
+/// A stable name for a folder. It is not a secret.
+pub fn short_id(text: &str) -> String {
+    hash(text)[..8].to_string()
+}
+
 fn same(a: &str, b: &str) -> bool {
     a.as_bytes().ct_eq(b.as_bytes()).into()
 }
@@ -183,6 +192,7 @@ pub struct Auth {
     keys: RwLock<HashMap<String, Key>>,
     last_used: Mutex<HashMap<String, i64>>,
     sessions: Mutex<HashMap<String, (String, Instant)>>,
+    codes: Mutex<HashMap<String, Instant>>,
     requests: Buckets,
     failures: Buckets,
     /// Lets the CLI on this machine talk to this running server. Never stored in the database.
@@ -211,6 +221,7 @@ impl Auth {
             keys: RwLock::default(),
             last_used: Mutex::default(),
             sessions: Mutex::default(),
+            codes: Mutex::default(),
             requests: Buckets::default(),
             failures: Buckets::default(),
             local_token_hash: hash(local_token),
@@ -381,6 +392,15 @@ impl Auth {
     }
 
     fn principal(&self, id: &str, dashboard: bool) -> Option<Principal> {
+        if id == LOCAL {
+            return Some(Principal {
+                id: LOCAL.into(),
+                name: "This computer".into(),
+                admin: true,
+                dashboard,
+                permissions: Permissions::new(),
+            });
+        }
         let keys = self.keys.read();
         let k = keys.get(id)?;
         self.last_used.lock().insert(id.into(), value::now_ms());
@@ -403,7 +423,7 @@ impl Auth {
     ) -> Result<Principal, ApiError> {
         if same(&hash(secret), &self.local_token_hash) {
             return Ok(Principal {
-                id: "local".into(),
+                id: LOCAL.into(),
                 name: "Command line".into(),
                 admin: true,
                 dashboard: false,
@@ -440,18 +460,54 @@ impl Auth {
         per_minute: u32,
     ) -> Result<String, ApiError> {
         let p = self.check_key(secret, from, per_minute)?;
-        if !p.admin || p.id == "local" {
+        if !p.admin || p.id == LOCAL {
             return Err(ApiError::new(
                 403,
                 "FORBIDDEN",
                 "The dashboard needs an admin API key",
             ));
         }
+        self.new_session(p.id)
+    }
+
+    fn new_session(&self, id: String) -> Result<String, ApiError> {
         let token = random_hex(32)?;
         let mut s = self.sessions.lock();
         s.retain(|_, (_, end)| *end > Instant::now());
-        s.insert(hash(&token), (p.id, Instant::now() + SESSION_LIFE));
+        s.insert(hash(&token), (id, Instant::now() + SESSION_LIFE));
         Ok(token)
+    }
+
+    /// Only the CLI may ask: it proved that it can read this user's private files.
+    pub fn login_code(&self, who: &Principal) -> Result<String, ApiError> {
+        if who.id != LOCAL || who.dashboard {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "Only the easydb command on this computer can do this",
+            ));
+        }
+        let code = random_hex(32)?;
+        let mut codes = self.codes.lock();
+        codes.retain(|_, end| *end > Instant::now());
+        codes.insert(hash(&code), Instant::now() + CODE_LIFE);
+        Ok(code)
+    }
+
+    pub fn session_from_code(&self, code: &str, from: &str) -> Result<String, ApiError> {
+        let end = self.codes.lock().remove(&hash(code));
+        if end.is_none_or(|end| end <= Instant::now()) {
+            self.failures
+                .take(from, MAX_FAILED_LOGINS_PER_MINUTE)
+                .map_err(too_many)?;
+            return Err(ApiError::new(
+                401,
+                "UNAUTHORIZED",
+                "This sign-in link was already used or is too old",
+            )
+            .hint("Run easydb open again"));
+        }
+        self.new_session(LOCAL.into())
     }
 
     pub fn session(&self, token: &str, per_minute: u32) -> Result<Principal, ApiError> {

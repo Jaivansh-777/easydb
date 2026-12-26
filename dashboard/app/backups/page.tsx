@@ -21,7 +21,7 @@ export default function Backups() {
   });
   return (
     <>
-      <Head title="Backups" note="A backup is one file with all collections. It does not contain API keys.">
+      <Head title="Backups" note="A backup is one file with all tables. It does not contain API keys.">
         <input ref={file} type="file" accept=".easydb" className="hidden" aria-label="Backup file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload.go(f); e.target.value = ""; }} />
         <Button busy={upload.busy} onClick={() => file.current?.click()}>Upload a backup</Button>
         <Button look="primary" busy={create.busy} onClick={() => void create.go()}>Back up now</Button>
@@ -48,7 +48,7 @@ export default function Backups() {
       </div>
       {restore && (
         <Confirm title="Restore this backup?" action="Replace all data" word="restore" onClose={() => setRestore(null)}
-          run={async () => { const r = await api<{ records: number }>("POST", `/backups/${restore.name}/restore`); note(`Restored ${plural(r.records, "record")}`); await list.reload(); }}>
+          run={async () => { const r = await api<{ records: number }>("POST", `/backups/${restore.name}/restore`); note(`Restored ${plural(r.records, "row")}`); await list.reload(); }}>
           All current data is replaced with the data from {when(restore.createdAt)}. EasyDB saves the current data as a new backup first.
         </Confirm>
       )}

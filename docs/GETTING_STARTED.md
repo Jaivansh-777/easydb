@@ -2,26 +2,28 @@
 
 This takes about ten minutes. [Install EasyDB](INSTALLATION.md) first.
 
-## 1. Create a database
+## 1. Create and open a database
 
 ```sh
-mkdir shop && cd shop
-easydb init
+easydb open shop
 ```
 
-This makes `easydb.json` (settings) and `easydb-data` (your data). It also prints an **admin key**, once. Save it in a password manager.
+This creates the folder `shop`, starts the database and opens the dashboard in your browser, already signed in. Run the same command whenever you want to open it again. The database keeps running after you close the terminal. To stop it, run `easydb stop` inside `shop`.
 
-## 2. Start it
+On a server without a browser, use `easydb init` and `easydb start`. They give you an admin key to sign in with.
 
-```sh
-easydb start
-```
+## 2. Make a table by clicking
 
-Leave this terminal open. `easydb start --background` runs it without one, and `easydb stop` stops it.
+1. Choose **New table**.
+2. Pick a ready-made one such as **Customers**, or choose your own columns.
+3. Type into the last line of the table and press Enter. The next line is ready at once.
+4. Click a value to change it. **+** at the end of the header adds a column.
 
-## 3. Add something
+The next steps do the same with sentences. In queries and code, a table is called a *collection* and a row a *record*.
 
-In a second terminal, in the same folder, run `easydb shell` and type:
+## 3. Add something with a sentence
+
+In a terminal, go into the folder with `cd shop`, run `easydb shell` and type:
 
 ```text
 add customer with name "Rahul", city "Sirsa" and age 31
@@ -29,7 +31,7 @@ add customer with name "Asha", city "Hisar" and age 24
 show all customers
 ```
 
-You did not have to create `customers`: the first `add` did. EasyDB gave each record an `id`.
+If `customers` does not exist yet, the first `add` creates it. EasyDB gave each record an `id`.
 
 ## 4. Ask questions
 
@@ -55,15 +57,11 @@ update customer where name is "Rahul" set city to "Rohtak"
 delete customer where name is "Asha"
 ```
 
-## 6. Open the dashboard
+## 6. Add rules
 
-Go to <http://localhost:8080> and sign in with the admin key. Open `customers`, then double-click a value to edit it.
+Without rules, a record can hold anything. In the dashboard, open **Columns** and add a column `email` of type Text, marked **No duplicates**. Now EasyDB refuses a second customer with the same email.
 
-## 7. Add rules
-
-Without rules, a record can hold anything. In the dashboard, open **Schema** and add a field `email` of type `string`, marked unique. Now EasyDB refuses a second customer with the same email.
-
-## 8. Back up
+## 7. Back up
 
 ```sh
 easydb backup

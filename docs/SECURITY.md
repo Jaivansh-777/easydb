@@ -44,6 +44,7 @@ Revoke a key in the dashboard or with `easydb keys revoke <id>`. It stops workin
 - Sends parameters as values, never as query text.
 - Hides internal errors from callers and writes them to the log.
 - Records changes to keys, collections, settings and backups with time and name.
+- Lets `easydb open` sign you in with a link that works once and only for a minute. Only a program that can read your private files can make one.
 - Protects the dashboard with a session cookie that scripts cannot read, and a content security policy.
 
 ## What you must do

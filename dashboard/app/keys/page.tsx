@@ -72,11 +72,11 @@ function KeyDialog({ existing, onClose, saved }: { existing: Key | null; onClose
         {!admin && (
           <div className="relative max-h-72 overflow-auto rounded-md border border-line">
             <table className="w-full">
-              <thead><tr><th className={th}>Collection</th>{actions.map((a) => <th key={a} className={`${th} px-2! text-center! capitalize`}>{a}</th>)}</tr></thead>
+              <thead><tr><th className={th}>Table</th>{actions.map((a) => <th key={a} className={`${th} px-2! text-center! capitalize`}>{a}</th>)}</tr></thead>
               <tbody>
                 {rows.map((c) => (
                   <tr key={c}>
-                    <th scope="row" className="h-9 max-w-40 truncate border-b border-line px-3 text-left text-[13px] font-normal">{c === "*" ? "Every collection" : c}</th>
+                    <th scope="row" className="h-9 max-w-40 truncate border-b border-line px-3 text-left text-[13px] font-normal">{c === "*" ? "Every table" : c}</th>
                     {actions.map((a) => <td key={a} className="border-b border-line text-center"><input type="checkbox" className="size-4 accent-ink pointer-coarse:size-6" aria-label={`${a} ${c === "*" ? "every collection" : c}`} checked={access[c]?.includes(a) ?? false} onChange={() => toggle(c, a)} /></td>)}
                   </tr>
                 ))}

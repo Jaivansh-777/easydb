@@ -48,45 +48,56 @@ test("signing in", async () => {
   await shot("sign-in");
   await page.getByLabel("Admin key").fill(admin);
   await button("Sign in").click();
-  await see("No collections yet");
+  await see("Create your first table");
   await page.reload();
-  await see("No collections yet");
+  await see("Create your first table");
 });
 
 test("schema, then records", async () => {
-  await page.getByRole("link", { name: "Collections", exact: true }).click();
-  await button("Create collection").click();
-  await page.getByLabel("Name").fill("bad name");
-  await button("Create").click();
-  await see("is not a valid collection name");
-  await page.getByLabel("Name").fill("customers");
-  await button("Create").click();
-  await see("No records yet");
+  await page.getByRole("link", { name: "Tables", exact: true }).click();
+  await button("New table").click();
+  await page.getByLabel("Table name").fill("1 bad name");
+  await button("Create table").click();
+  await see("Start the table name with an English letter");
+  await page.getByLabel("Table name").fill("customers");
+  await button("Remove column 1").click();
+  await button("Create table").click();
+  await see("This table has no columns yet");
 
-  await page.getByRole("tab", { name: "schema" }).click();
-  for (const [name, type, rule] of [["name", "string", "Required"], ["age", "number", "Indexed"], ["active", "boolean"], ["joined", "date"]]) {
-    await button("Add field").click();
+  await page.getByRole("tab", { name: "columns" }).click();
+  for (const [name, type, rule] of [["name", "string", "Must be filled"], ["age", "number", "Fast search"], ["active", "boolean"], ["joined", "date"]]) {
+    await button("Add column").click();
     await page.getByLabel("Name").fill(name);
     await page.getByLabel("Type").selectOption(type);
     if (rule) await page.getByRole("checkbox", { name: rule }).check();
-    await button("Save field").click();
+    await button("Save column").click();
     await gone(page.getByRole("dialog"));
   }
   assert.equal(await page.getByRole("row").count(), 5);
 
-  await page.getByRole("tab", { name: "records" }).click();
-  await button("Add the first record").click();
-  const form = page.getByRole("dialog");
-  await form.getByRole("button", { name: "Add record" }).click();
+  await page.getByRole("tab", { name: "rows" }).click();
+  await button("Add row").click();
+  await see("Type something in this row first");
+  // The form for one row also takes columns that the table does not have.
+  const typed = page.getByLabel("New name");
+  await typed.fill("Rahul");
+  await page.getByLabel("New age").fill("31");
+  await page.getByLabel("New joined").fill("2026-01-10");
+  await page.getByLabel("New active").selectOption("true");
+  await page.getByLabel("New age").press("Enter");
+  await see("Row added");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "New name");
+  assert.equal(await typed.inputValue(), "");
+  await page.getByLabel("New age").fill("5");
+  await page.keyboard.press("Enter");
   await see("'name' is required");
-  await form.getByLabel("name", { exact: true }).fill("Rahul");
-  await form.getByLabel("age", { exact: true }).fill("31");
-  await form.getByLabel("active", { exact: true }).selectOption("true");
-  await form.getByLabel("joined", { exact: true }).fill("2026-01-10");
-  await button("Add another field").click();
-  await form.getByLabel("Field name").fill("notes");
+  await page.getByLabel("New age").fill("");
+  await page.getByRole("button", { name: /^Open row/ }).click();
+  const form = page.getByRole("dialog");
+  await button("Add another column").click();
+  await form.getByLabel("Column name").fill("notes");
   await form.getByLabel("notes", { exact: true }).fill("regular");
-  await form.getByRole("button", { name: "Add record" }).click();
+  await button("Save changes").click();
   await gone(form);
   const [r] = rows("show customers");
   assert.deepEqual([r.name, r.age, r.active, r.joined, r.notes], ["Rahul", 31, true, "2026-01-10T00:00:00.000Z", "regular"]);
@@ -99,7 +110,7 @@ test("editing, searching, sorting and filtering", async () => {
   await see("Meena Devi");
 
   const cell = page.getByRole("cell", { name: /^age: 24/ });
-  await cell.dblclick();
+  await cell.click();
   await page.getByLabel("age", { exact: true }).fill("old");
   await page.keyboard.press("Enter");
   await see('"old" is not a number');
@@ -115,18 +126,18 @@ test("editing, searching, sorting and filtering", async () => {
   await shot("table");
 
   const names = async () => (await page.getByRole("cell", { name: /^name: / }).allInnerTexts()).map((t) => t.trim());
-  await page.getByRole("button", { name: /^age number/ }).click();
+  await page.getByRole("button", { name: /^age Number/ }).click();
   await page.waitForFunction(() => document.querySelector('th[aria-sort="ascending"]'));
-  await page.waitForFunction(() => document.querySelector("tbody td:nth-child(3)")?.textContent === "Asha Verma");
+  await page.waitForFunction(() => document.querySelector("tbody td:nth-child(2)")?.textContent === "Asha Verma");
   assert.deepEqual(await names(), ["Asha Verma", "Rahul", "Meena Devi"]);
 
-  await page.getByLabel("Search text fields").fill("meena");
+  await page.getByLabel("Search text").fill("meena");
   await see("1 to 1 of 1");
   assert.deepEqual(await names(), ["Meena Devi"]);
-  await page.getByLabel("Search text fields").fill("");
+  await page.getByLabel("Search text").fill("");
   await see("1 to 3 of 3");
   await button("Filter").click();
-  await page.getByLabel("Field", { exact: true }).selectOption("age");
+  await page.getByLabel("Column", { exact: true }).selectOption("age");
   await page.getByLabel("Comparison").selectOption(">");
   await page.getByLabel("Value").fill("30");
   await button("Apply").click();
@@ -135,16 +146,15 @@ test("editing, searching, sorting and filtering", async () => {
   await button("Remove filter on age").click();
   await see("1 to 3 of 3");
 
-  await page.getByRole("button", { name: /^Open record/ }).first().click();
+  await page.getByRole("button", { name: /^Open row/ }).first().click();
   await shot("record");
   await page.getByRole("dialog").getByLabel("address", { exact: true }).fill('{"city": "Sirsa"}');
   await button("Save changes").click();
   await gone(page.getByRole("dialog"));
   assert.equal(rows('show customers where address.city is "Sirsa"').length, 1);
-  await page.getByRole("button", { name: /^Open record/ }).first().click();
-  await button("Delete").click();
-  await button("Delete record").click();
-  await gone(page.getByRole("dialog").first());
+  await page.getByRole("button", { name: /^Delete row/ }).first().click();
+  await button("Delete row").click();
+  await gone(page.getByRole("dialog"));
   assert.equal(rows("show customers").length, 2);
 });
 
@@ -240,6 +250,46 @@ test("activity, settings, documentation and overview", async () => {
   await shot("overview");
 });
 
+test("a ready-made table, a new column and a link that signs in", async () => {
+  const link = cli("open", "--no-browser").match(/http\S+#code=\w+/)[0];
+  const other = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const main = page;
+  page = await other.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(link);
+  await see("Data on disk");
+  assert.equal(new URL(page.url()).hash, "", "the code must not stay in the address");
+  await button("New table").click();
+  await button("Orders").click();
+  await shot("new-table");
+  await page.getByLabel("Table name").fill("Shop orders");
+  await button("Create table").click();
+  await page.getByRole("heading", { name: "Shop_orders" }).waitFor();
+  for (const [who, amount] of [["Asha", "250"], ["Vikas", "90"]]) {
+    await page.getByLabel("New customer").fill(who);
+    await page.getByLabel("New item").fill("Thali");
+    await page.getByLabel("New amount").fill(amount);
+    await page.keyboard.press("Enter");
+    await page.getByRole("cell", { name: `customer: ${who}` }).waitFor();
+  }
+  await button("Add column").click();
+  await page.getByLabel("Name").fill("Table number");
+  await page.getByLabel("Type").selectOption("number");
+  await button("Save column").click();
+  await page.getByLabel("New Table_number").waitFor();
+  await shot("new-row");
+  const saved = rows("show Shop_orders");
+  assert.deepEqual(saved.map((r) => [r.customer, r.amount]), [["Asha", 250], ["Vikas", 90]]);
+  await other.close();
+  // The link works once.
+  const late = await browser.newContext();
+  page = await late.newPage();
+  await page.goto(link);
+  await page.getByLabel("Admin key").waitFor();
+  await late.close();
+  page = main;
+});
+
 test("dark theme and small screens", async () => {
   await button("Use dark theme").click();
   await page.reload();
@@ -262,15 +312,15 @@ test("dark theme and small screens", async () => {
   await shot("table-phone");
 });
 
-test("deleting a collection and signing out", async () => {
+test("deleting a table and signing out", async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("tab", { name: "schema" }).click();
+  await page.getByRole("tab", { name: "columns" }).click();
   await shot("schema-dark");
-  await button("Delete collection").click();
+  await button("Delete table").click();
   await page.getByLabel("Type customers to confirm").fill("customers");
-  await page.getByRole("dialog").getByRole("button", { name: "Delete collection" }).click();
-  await page.getByRole("heading", { name: "Collections" }).waitFor();
-  await gone(page.getByText("customers"));
+  await page.getByRole("dialog").getByRole("button", { name: "Delete table" }).click();
+  await page.getByRole("heading", { name: "Tables" }).waitFor();
+  await gone(page.getByRole("link", { name: /^customers/ }));
   await button("Sign out").click();
   await page.getByLabel("Admin key").waitFor();
   assert.deepEqual(problems, [], "the browser reported problems");

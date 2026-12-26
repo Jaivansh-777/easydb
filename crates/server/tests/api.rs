@@ -619,6 +619,34 @@ fn browsers_are_kept_at_a_distance() {
         .header("access-control-allow-origin"),
         None
     );
+    // A one-time link signs in without a key. Only the local command line can make one.
+    assert_eq!(
+        s.call(&s.admin, "POST", "/v1/login-code", Json::Null)
+            .status,
+        403
+    );
+    let made = s
+        .call(&s.local, "POST", "/v1/login-code", Json::Null)
+        .json();
+    let code = json!({"code": made["code"]}).to_string();
+    let r = raw(d, "POST", "/session", &[ours], code.as_bytes());
+    let set = r.header("set-cookie").unwrap().to_string();
+    let linked = ("Cookie", set.split(';').next().unwrap());
+    assert_eq!(raw(d, "GET", "/v1/keys", &[ours, linked], b"").status, 200);
+    assert_eq!(
+        raw(d, "POST", "/v1/login-code", &[ours, linked], b"").status,
+        403,
+        "a session cannot make more links"
+    );
+    assert_eq!(
+        raw(d, "POST", "/session", &[ours], code.as_bytes()).status,
+        401
+    );
+    assert_eq!(
+        raw(d, "POST", "/session", &[ours], b"{\"code\":\"\"}").status,
+        401
+    );
+
     raw(d, "DELETE", "/session", &[ours, cookie], b"");
     assert_eq!(raw(d, "GET", "/v1/keys", &[ours, cookie], b"").status, 401);
     s.stop();

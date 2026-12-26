@@ -172,3 +172,34 @@ fn a_full_disk_stops_writes_and_loses_nothing() {
     );
     ok(d, &["query", "add item with n 1000"]);
 }
+
+#[test]
+fn open_creates_starts_and_signs_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fails(d, &["open"], "easydb open shop");
+    let link = |name: &str| {
+        let out = ok(d, &["open", name, "--no-browser"]);
+        let at = out.find("http").unwrap();
+        out[at..]
+            .split("#code=")
+            .map(|s| s.trim().to_string())
+            .collect::<Vec<_>>()
+    };
+    struct Stop<'a>(&'a Path);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            run(&self.0.join("shop"), &["stop"]);
+            run(&self.0.join("gym"), &["stop"]);
+        }
+    }
+    let _stop = Stop(d);
+    let (shop, gym) = (link("shop"), link("gym"));
+    assert_ne!(shop[0], gym[0], "two databases can run side by side");
+    assert_eq!(shop[1].len(), 64);
+    ok(&d.join("shop"), &["query", "add order with total 5"]);
+    let again = link("shop");
+    assert_eq!(again[0], shop[0], "opening again keeps the running server");
+    assert_ne!(again[1], shop[1]);
+    assert_eq!(ok(&d.join("shop"), &["query", "count orders"]).trim(), "1");
+}
