@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Front desk</title>
+<link rel="stylesheet" href="style.css">
+<main id="door" hidden>
+  <h1>Front desk</h1>
+  <form><label>Password <input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button><p role="status"></p></form>
+</main>
+<main id="desk" hidden>
+  <h1>Front desk</h1>
+  <div class="bar">
+    <input id="search" type="search" aria-label="Search name or phone" placeholder="Name or phone">
+    <button id="due" aria-pressed="false"></button>
+    <details><summary>New member</summary>
+      <form id="join">
+        <label>Name <input name="name" maxlength="200" required></label><label>Phone <input name="phone" type="tel" maxlength="20" required></label>
+        <label>Plan <select name="plan"></select></label><button>Take payment and add</button>
+      </form>
+    </details>
+  </div>
+  <p id="note" role="status"></p>
+  <ul id="list"></ul>
+</main>
+<script type="module" src="app.js"></script>
+</html>

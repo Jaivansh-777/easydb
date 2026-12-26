@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Mitti, dinner in Hisar</title>
+<link rel="stylesheet" href="style.css">
+<header><h1>Mitti</h1><p>Slow food from Haryana. Dinner, every day.</p></header>
+<main>
+  <section id="menu" aria-label="Menu" aria-live="polite"></section>
+  <form aria-labelledby="book">
+    <h2 id="book">Book a table</h2>
+    <label>Day <input name="day" type="date" required></label>
+    <fieldset><legend>Time</legend><div id="hours"></div></fieldset>
+    <label>Guests <input name="guests" type="number" min="1" max="8" value="2" required></label>
+    <label>Name <input name="name" autocomplete="name" maxlength="200" required></label>
+    <label>Phone <input name="phone" type="tel" autocomplete="tel" maxlength="20" required></label>
+    <button>Book</button><p role="status"></p>
+  </form>
+</main>
+<script type="module" src="app.js"></script>
+</html>

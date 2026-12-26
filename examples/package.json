@@ -1,0 +1,13 @@
+{
+  "name": "easydb-examples",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.js",
+    "agency-site": "node --env-file=.env agency-site/server.js",
+    "restaurant-booking": "node --env-file=.env restaurant-booking/server.js",
+    "gym-members": "node --env-file=.env gym-members/server.js",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": { "@easydb/client": "file:../sdk/js" }
+}

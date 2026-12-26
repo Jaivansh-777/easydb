@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Northlight Studio</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header>
+    <p class="name">Northlight Studio</p>
+    <h1>Websites that small businesses can run themselves.</h1>
+    <a class="go" href="#contact">Tell us what you need</a>
+  </header>
+  <section aria-labelledby="work"><h2 id="work">Recent work</h2><ol id="projects" aria-live="polite"></ol></section>
+  <section id="contact" aria-labelledby="ask">
+    <h2 id="ask">Start a project</h2>
+    <form>
+      <label>Your name <input name="name" autocomplete="name" maxlength="200" required></label>
+      <label>Email <input name="email" type="email" autocomplete="email" maxlength="200" required></label>
+      <label>What do you need? <textarea name="message" rows="5" maxlength="3000" required></textarea></label>
+      <button>Send</button><p role="status"></p>
+    </form>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</html>
