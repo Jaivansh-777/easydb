@@ -165,16 +165,26 @@ impl Value {
 
     /// Dates come out as ISO 8601 text in UTC.
     pub fn to_json(&self) -> Json {
+        self.write_json(false)
+    }
+
+    /// Dates come out as `{"$date": "..."}`, so they can be told apart from text.
+    pub fn to_typed_json(&self) -> Json {
+        self.write_json(true)
+    }
+
+    fn write_json(&self, typed: bool) -> Json {
         match self {
+            Value::Date(ms) if typed => serde_json::json!({ "$date": format_date(*ms) }),
             Value::Null => Json::Null,
             Value::Bool(b) => Json::Bool(*b),
             Value::Number(n) if n.fract() == 0.0 && n.abs() <= MAX_SAFE_INT => Json::from(*n as i64),
             Value::Number(n) => Number::from_f64(*n).map_or(Json::Null, Json::Number),
             Value::Date(ms) => Json::String(format_date(*ms)),
             Value::String(s) => Json::String(s.clone()),
-            Value::Array(a) => Json::Array(a.iter().map(Value::to_json).collect()),
+            Value::Array(a) => Json::Array(a.iter().map(|v| v.write_json(typed)).collect()),
             Value::Object(o) => {
-                Json::Object(o.iter().map(|(k, v)| (k.clone(), v.to_json())).collect::<Map<_, _>>())
+                Json::Object(o.iter().map(|(k, v)| (k.clone(), v.write_json(typed))).collect::<Map<_, _>>())
             }
         }
     }
@@ -319,6 +329,12 @@ mod tests {
         for ms in [0, -1, 951_827_445_123, -62_135_596_800_000, 253_402_300_799_999] {
             assert_eq!(parse_date(&format_date(ms)), Some(ms));
         }
+    }
+
+    #[test]
+    fn typed_json_round_trips_dates() {
+        let v = Value::Array(vec![Value::Date(5), Value::String("1970-01-01".into())]);
+        assert_eq!(Value::from_json(&v.to_typed_json()).unwrap(), v);
     }
 
     #[test]

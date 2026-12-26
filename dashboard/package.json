@@ -1,0 +1,28 @@
+{
+  "name": "easydb-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 test/dashboard.test.mjs"
+  },
+  "dependencies": {
+    "geist": "^1.7.0",
+    "lucide-react": "^1.0.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "^1.65.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9"
+  }
+}

@@ -243,7 +243,11 @@ fn keys_are_hashed_changed_and_revoked() {
     for bad in [json!({"name": "x"}), json!({"name": "", "admin": true}), json!({"name": "x", "permissions": {"a": ["fly"]}}), json!({"name": "x", "admin": true, "permissions": {"a": ["read"]}})] {
         assert_eq!(s.call(&s.admin, "POST", "/v1/keys", bad).status, 400);
     }
-    let events = s.ok("GET", "/v1/activity", Json::Null)["events"].to_string();
+    s.ok("GET", "/v1/status", Json::Null);
+    let log = s.ok("GET", "/v1/activity", Json::Null);
+    let requests = log["requests"].to_string();
+    assert!(requests.contains("/v1/collections/a/query") && !requests.contains("/v1/status"));
+    let events = log["events"].to_string();
     assert!(events.contains("Revoked API key") && !events.contains(secret));
     s.stop();
 }

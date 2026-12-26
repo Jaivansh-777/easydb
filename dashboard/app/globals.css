@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/* One set of names, two values each: light and dark. */
+@theme inline {
+  --color-page: light-dark(#ffffff, #0c0c0c);
+  --color-side: light-dark(#fafafa, #101010);
+  --color-raised: light-dark(#ffffff, #161616);
+  --color-hover: light-dark(#f4f4f4, #1c1c1c);
+  --color-line: light-dark(#e8e8e8, #262626);
+  --color-edge: light-dark(#8f8f8f, #6e6e6e);
+  --color-ink: light-dark(#111111, #ededed);
+  --color-soft: light-dark(#5c5c5c, #a3a3a3);
+  --color-bad: light-dark(#b42318, #ff8f85);
+  --color-good: light-dark(#1a7f4b, #5fd097);
+  --color-warn: light-dark(#8a5a00, #e9b949);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    font-size: 14px;
+  }
+  body {
+    @apply bg-page text-ink antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  /* Lets wide tables scroll inside their box instead of widening the page. */
+  .grid > * {
+    min-width: 0;
+  }
+  dialog {
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -309,9 +309,18 @@ async fn delete_record(State(app): Ctx, Extension(who): Who, Path((c, id)): Path
 
 // ---------------------------------------------------------------- queries
 
-async fn query_records(State(app): Ctx, Extension(who): Who, Path(c): Path<String>, Input(j): Input) -> Out {
+async fn query_records(State(app): Ctx, Extension(who): Who, Path(c): Path<String>, Input(mut j): Input) -> Out {
+    // `typedDates` marks dates as {"$date": ...}, for editors that must not confuse them with text.
+    let typed = j.as_object_mut().and_then(|o| o.remove("typedDates")) == Some(json!(true));
     let q = structured::get(&c, &j)?;
-    run(&app, move |a| perform(a, &who, &Statement::Get(q)).map(Reply)).await
+    run(&app, move |a| {
+        who.need(&q.collection, Action::Read)?;
+        let start = Instant::now();
+        let r = hide_names(&who, a.db.get(&q))?;
+        let records: Json = r.records.iter().map(|v| if typed { v.to_typed_json() } else { v.to_json() }).collect();
+        Ok(Reply(json!({ "kind": "records", "records": records, "hasMore": r.has_more, "plan": r.plan, "scanned": r.scanned, "ms": ms(start) })))
+    })
+    .await
 }
 
 async fn count_records(State(app): Ctx, Extension(who): Who, Path(c): Path<String>, Input(j): Input) -> Out {
@@ -685,7 +694,7 @@ fn identify(app: &App, req: &Request, dashboard: bool) -> Result<Principal, ApiE
 }
 
 async fn guard(State((app, dashboard)): State<(Arc<App>, bool)>, mut req: Request, next: Next) -> Response {
-    let (start, method, path) = (Instant::now(), req.method().clone(), req.uri().path().to_string());
+    let (start, method, path) = (Instant::now(), req.method().clone(), format!("/v1{}", req.uri().path()));
     let origin = req.headers().get(header::ORIGIN).cloned();
     let allowed = origin.filter(|o| !dashboard && app.config.read().allowed_origins.iter().any(|a| o == a.as_str()));
 

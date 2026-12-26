@@ -2,10 +2,10 @@
 node_modules
 .next
 /dashboard/out
-/crates/server/dashboard-dist
-/sdk/js/dist
 *.log
 !wal.log
 .env*
 easydb-data
 *.tgz
+*.tsbuildinfo
+next-env.d.ts
