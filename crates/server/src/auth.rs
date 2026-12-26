@@ -31,7 +31,9 @@ impl Action {
         }
     }
     fn parse(s: &str) -> Option<Action> {
-        [Action::Read, Action::Create, Action::Update, Action::Delete].into_iter().find(|a| a.as_str() == s)
+        [Action::Read, Action::Create, Action::Update, Action::Delete]
+            .into_iter()
+            .find(|a| a.as_str() == s)
     }
 }
 
@@ -67,25 +69,48 @@ impl Principal {
         if self.can(collection, a) {
             return Ok(());
         }
-        Err(ApiError::new(403, "FORBIDDEN", format!("This API key cannot {} '{collection}'", a.as_str())))
+        // The name is left out: a query for `secret` finds `secrets`, and repeating the found name
+        // would tell the caller that it exists.
+        Err(ApiError::new(
+            403,
+            "FORBIDDEN",
+            format!(
+                "This API key does not have {} access to that collection",
+                a.as_str()
+            ),
+        ))
     }
     pub fn need_admin(&self) -> Result<(), ApiError> {
-        if self.admin { Ok(()) } else { Err(ApiError::new(403, "FORBIDDEN", "This needs an admin API key")) }
+        if self.admin {
+            Ok(())
+        } else {
+            Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "This needs an admin API key",
+            ))
+        }
     }
     pub fn sees(&self, collection: &str) -> bool {
-        self.admin || self.permissions.contains_key(collection) || self.permissions.contains_key("*")
+        self.admin
+            || self.permissions.contains_key(collection)
+            || self.permissions.contains_key("*")
     }
 }
 
 pub fn random_hex(bytes: usize) -> Result<String> {
     let mut b = vec![0u8; bytes];
-    getrandom::fill(&mut b).map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
+    getrandom::fill(&mut b)
+        .map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
     Ok(b.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Keys carry 192 random bits, so one SHA-256 is enough; slow hashes are for guessable passwords.
 fn hash(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(secret.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -94,16 +119,25 @@ fn same(a: &str, b: &str) -> bool {
 
 pub fn parse_permissions(j: &Json) -> Result<Permissions, ApiError> {
     let bad = |m: String| ApiError::new(400, "BAD_REQUEST", m);
-    let o = j.as_object().ok_or_else(|| bad("permissions must be an object such as {\"leads\": [\"create\"]}".into()))?;
+    let o = j.as_object().ok_or_else(|| {
+        bad("permissions must be an object such as {\"leads\": [\"create\"]}".into())
+    })?;
     if o.is_empty() || o.len() > 200 {
         return Err(bad("Give the key access to at least one collection".into()));
     }
     let mut out = Permissions::new();
     for (c, list) in o {
-        let list = list.as_array().filter(|l| !l.is_empty()).ok_or_else(|| bad(format!("Permissions for '{c}' must be a list")))?;
+        let list = list
+            .as_array()
+            .filter(|l| !l.is_empty())
+            .ok_or_else(|| bad(format!("Permissions for '{c}' must be a list")))?;
         let mut actions = vec![];
         for a in list {
-            actions.push(a.as_str().and_then(Action::parse).ok_or_else(|| bad(format!("{a} is not a permission. Use read, create, update, delete")))?);
+            actions.push(a.as_str().and_then(Action::parse).ok_or_else(|| {
+                bad(format!(
+                    "{a} is not a permission. Use read, create, update, delete"
+                ))
+            })?);
         }
         actions.sort();
         actions.dedup();
@@ -113,7 +147,11 @@ pub fn parse_permissions(j: &Json) -> Result<Permissions, ApiError> {
 }
 
 fn permissions_json(p: &Permissions) -> Json {
-    Json::Object(p.iter().map(|(k, v)| (k.clone(), v.iter().map(|a| a.as_str()).collect())).collect::<Map<_, _>>())
+    Json::Object(
+        p.iter()
+            .map(|(k, v)| (k.clone(), v.iter().map(|a| a.as_str()).collect()))
+            .collect::<Map<_, _>>(),
+    )
 }
 
 /// Tokens refill continuously up to one minute's worth.
@@ -122,7 +160,7 @@ struct Buckets(Mutex<HashMap<String, (f64, Instant)>>);
 
 impl Buckets {
     /// Returns how many seconds to wait when the limit is reached.
-    fn take(&self, who: &str, per_minute: u32, cost: f64) -> Result<(), u64> {
+    fn take(&self, who: &str, per_minute: u32) -> Result<(), u64> {
         let (now, cap) = (Instant::now(), f64::from(per_minute));
         let mut map = self.0.lock();
         if map.len() > 10_000 {
@@ -134,7 +172,7 @@ impl Buckets {
         if b.0 < 1.0 {
             return Err(((1.0 - b.0) * 60.0 / cap).ceil() as u64);
         }
-        b.0 -= cost;
+        b.0 -= 1.0;
         Ok(())
     }
 }
@@ -152,7 +190,8 @@ pub struct Auth {
 }
 
 fn too_many(wait: u64) -> ApiError {
-    let mut e = ApiError::new(429, "RATE_LIMITED", "Too many requests").hint(format!("Try again in {wait} seconds"));
+    let mut e = ApiError::new(429, "RATE_LIMITED", "Too many requests")
+        .hint(format!("Try again in {wait} seconds"));
     e.retry_after = Some(wait);
     e
 }
@@ -160,7 +199,10 @@ fn too_many(wait: u64) -> ApiError {
 impl Auth {
     pub fn open(db: Database, local_token: &str) -> Result<Auth> {
         for name in ["keys", "events"] {
-            if db.collection(name).is_err_and(|e| e.code == ErrorCode::CollectionNotFound) {
+            if db
+                .collection(name)
+                .is_err_and(|e| e.code == ErrorCode::CollectionNotFound)
+            {
                 db.create_collection(&CollectionDef::new(name))?;
             }
         }
@@ -173,7 +215,10 @@ impl Auth {
             failures: Buckets::default(),
             local_token_hash: hash(local_token),
         };
-        let rows = auth.db.get(&GetQuery { collection: "keys".into(), ..Default::default() })?;
+        let rows = auth.db.get(&GetQuery {
+            collection: "keys".into(),
+            ..Default::default()
+        })?;
         for r in rows.records {
             let text = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
             let key = (|| {
@@ -182,12 +227,17 @@ impl Auth {
                     id: text("id")?,
                     name: text("name")?,
                     admin: *r.get("admin")? == Value::Bool(true),
-                    permissions: if permissions.as_object()?.is_empty() { Permissions::new() } else { parse_permissions(&permissions).ok()? },
+                    permissions: if permissions.as_object()?.is_empty() {
+                        Permissions::new()
+                    } else {
+                        parse_permissions(&permissions).ok()?
+                    },
                     hash: text("hash")?,
                     created_at: r.get("createdAt")?.clone(),
                 })
             })();
-            let key = key.ok_or_else(|| Error::new(ErrorCode::Corrupt, "A stored API key is damaged"))?;
+            let key =
+                key.ok_or_else(|| Error::new(ErrorCode::Corrupt, "A stored API key is damaged"))?;
             auth.keys.write().insert(key.id.clone(), key);
         }
         Ok(auth)
@@ -198,7 +248,11 @@ impl Auth {
             ("id".into(), Value::String(k.id.clone())),
             ("name".into(), Value::String(k.name.clone())),
             ("admin".into(), Value::Bool(k.admin)),
-            ("permissions".into(), Value::from_json(&permissions_json(&k.permissions)).expect("permissions were validated")),
+            (
+                "permissions".into(),
+                Value::from_json(&permissions_json(&k.permissions))
+                    .expect("permissions were validated"),
+            ),
             ("hash".into(), Value::String(k.hash.clone())),
             ("createdAt".into(), k.created_at.clone()),
         ])
@@ -227,22 +281,49 @@ impl Auth {
     }
 
     /// The secret is returned once and only its hash is kept.
-    pub fn create(&self, name: &str, admin: bool, permissions: Permissions) -> Result<(String, Json), ApiError> {
+    pub fn create(
+        &self,
+        name: &str,
+        admin: bool,
+        permissions: Permissions,
+    ) -> Result<(String, Json), ApiError> {
         let name = name.trim();
         if name.is_empty() || name.len() > 100 {
-            return Err(ApiError::new(400, "BAD_REQUEST", "A key needs a name of at most 100 characters"));
+            return Err(ApiError::new(
+                400,
+                "BAD_REQUEST",
+                "A key needs a name of at most 100 characters",
+            ));
         }
         if admin != permissions.is_empty() {
-            return Err(ApiError::new(400, "BAD_REQUEST", "A key is either admin or has permissions, not both"));
+            return Err(ApiError::new(
+                400,
+                "BAD_REQUEST",
+                "A key is either admin or has permissions, not both",
+            ));
         }
         let id = random_hex(6)?;
         let secret = format!("edb_{id}_{}", random_hex(24)?);
-        let key = Key { id: id.clone(), name: name.into(), admin, permissions, hash: hash(&secret), created_at: Value::Date(value::now_ms()) };
+        let key = Key {
+            id: id.clone(),
+            name: name.into(),
+            admin,
+            permissions,
+            hash: hash(&secret),
+            created_at: Value::Date(value::now_ms()),
+        };
         let mut keys = self.keys.write();
         if keys.len() >= 1000 {
-            return Err(ApiError::new(400, "BAD_REQUEST", "There are already 1000 keys. Revoke some first"));
+            return Err(ApiError::new(
+                400,
+                "BAD_REQUEST",
+                "There are already 1000 keys. Revoke some first",
+            ));
         }
-        self.db.execute(&Statement::Add { collection: "keys".into(), records: vec![Self::key_record(&key)] })?;
+        self.db.execute(&Statement::Add {
+            collection: "keys".into(),
+            records: vec![Self::key_record(&key)],
+        })?;
         let shown = self.key_json(&key);
         keys.insert(id, key);
         Ok((secret, shown))
@@ -256,12 +337,27 @@ impl Auth {
         let mut keys = self.keys.write();
         let mut key = keys.get(id).cloned().ok_or_else(Self::missing)?;
         if key.admin {
-            return Err(ApiError::new(400, "BAD_REQUEST", "An admin key can already do everything"));
+            return Err(ApiError::new(
+                400,
+                "BAD_REQUEST",
+                "An admin key can already do everything",
+            ));
         }
         key.permissions = permissions;
-        let Value::Object(fields) = Self::key_record(&key) else { unreachable!() };
-        let set = fields.into_iter().filter(|(k, _)| k == "permissions").map(|(k, v)| (vec![k], v)).collect();
-        self.db.execute(&Statement::Update { collection: "keys".into(), filter: Some(Expr::by_id(id)), set, unset: vec![] })?;
+        let Value::Object(fields) = Self::key_record(&key) else {
+            unreachable!()
+        };
+        let set = fields
+            .into_iter()
+            .filter(|(k, _)| k == "permissions")
+            .map(|(k, v)| (vec![k], v))
+            .collect();
+        self.db.execute(&Statement::Update {
+            collection: "keys".into(),
+            filter: Some(Expr::by_id(id)),
+            set,
+            unset: vec![],
+        })?;
         let shown = self.key_json(&key);
         keys.insert(id.into(), key);
         Ok(shown)
@@ -271,9 +367,15 @@ impl Auth {
         let mut keys = self.keys.write();
         let key = keys.get(id).ok_or_else(Self::missing)?;
         if key.admin && keys.values().filter(|k| k.admin).count() == 1 {
-            return Err(ApiError::new(400, "LAST_ADMIN_KEY", "This is the only admin key").hint("Create another admin key first"));
+            return Err(
+                ApiError::new(400, "LAST_ADMIN_KEY", "This is the only admin key")
+                    .hint("Create another admin key first"),
+            );
         }
-        self.db.execute(&Statement::Delete { collection: "keys".into(), filter: Some(Expr::by_id(id)) })?;
+        self.db.execute(&Statement::Delete {
+            collection: "keys".into(),
+            filter: Some(Expr::by_id(id)),
+        })?;
         self.sessions.lock().retain(|_, (k, _)| k != id);
         Ok(keys.remove(id).expect("checked above").name)
     }
@@ -282,29 +384,68 @@ impl Auth {
         let keys = self.keys.read();
         let k = keys.get(id)?;
         self.last_used.lock().insert(id.into(), value::now_ms());
-        Some(Principal { id: k.id.clone(), name: k.name.clone(), admin: k.admin, dashboard, permissions: k.permissions.clone() })
+        Some(Principal {
+            id: k.id.clone(),
+            name: k.name.clone(),
+            admin: k.admin,
+            dashboard,
+            permissions: k.permissions.clone(),
+        })
     }
 
-    /// Checks a secret. Wrong guesses from one address are limited.
-    pub fn check_key(&self, secret: &str, from: &str, per_minute: u32) -> Result<Principal, ApiError> {
-        self.failures.take(from, MAX_FAILED_LOGINS_PER_MINUTE, 0.0).map_err(too_many)?;
+    /// Checks a secret. Wrong guesses from one address are limited, but they never block a correct
+    /// key: behind a reverse proxy everyone shares one address.
+    pub fn check_key(
+        &self,
+        secret: &str,
+        from: &str,
+        per_minute: u32,
+    ) -> Result<Principal, ApiError> {
         if same(&hash(secret), &self.local_token_hash) {
-            return Ok(Principal { id: "local".into(), name: "Command line".into(), admin: true, dashboard: false, permissions: Permissions::new() });
+            return Ok(Principal {
+                id: "local".into(),
+                name: "Command line".into(),
+                admin: true,
+                dashboard: false,
+                permissions: Permissions::new(),
+            });
         }
-        let id = secret.strip_prefix("edb_").and_then(|s| s.split_once('_')).map_or("", |s| s.0);
-        let known = self.keys.read().get(id).is_some_and(|k| same(&k.hash, &hash(secret)));
+        let id = secret
+            .strip_prefix("edb_")
+            .and_then(|s| s.split_once('_'))
+            .map_or("", |s| s.0);
+        let known = self
+            .keys
+            .read()
+            .get(id)
+            .is_some_and(|k| same(&k.hash, &hash(secret)));
         let Some(p) = known.then(|| self.principal(id, false)).flatten() else {
-            let _ = self.failures.take(from, MAX_FAILED_LOGINS_PER_MINUTE, 1.0);
-            return Err(ApiError::new(401, "UNAUTHORIZED", "This API key is not valid"));
+            self.failures
+                .take(from, MAX_FAILED_LOGINS_PER_MINUTE)
+                .map_err(too_many)?;
+            return Err(ApiError::new(
+                401,
+                "UNAUTHORIZED",
+                "This API key is not valid",
+            ));
         };
-        self.requests.take(id, per_minute, 1.0).map_err(too_many)?;
+        self.requests.take(id, per_minute).map_err(too_many)?;
         Ok(p)
     }
 
-    pub fn start_session(&self, secret: &str, from: &str, per_minute: u32) -> Result<String, ApiError> {
+    pub fn start_session(
+        &self,
+        secret: &str,
+        from: &str,
+        per_minute: u32,
+    ) -> Result<String, ApiError> {
         let p = self.check_key(secret, from, per_minute)?;
         if !p.admin || p.id == "local" {
-            return Err(ApiError::new(403, "FORBIDDEN", "The dashboard needs an admin API key"));
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "The dashboard needs an admin API key",
+            ));
         }
         let token = random_hex(32)?;
         let mut s = self.sessions.lock();
@@ -314,10 +455,15 @@ impl Auth {
     }
 
     pub fn session(&self, token: &str, per_minute: u32) -> Result<Principal, ApiError> {
-        let id = self.sessions.lock().get(&hash(token)).filter(|(_, end)| *end > Instant::now()).map(|(id, _)| id.clone());
+        let id = self
+            .sessions
+            .lock()
+            .get(&hash(token))
+            .filter(|(_, end)| *end > Instant::now())
+            .map(|(id, _)| id.clone());
         let p = id.and_then(|id| self.principal(&id, true));
         let p = p.ok_or_else(|| ApiError::new(401, "UNAUTHORIZED", "Please sign in"))?;
-        self.requests.take(&p.id, per_minute, 1.0).map_err(too_many)?;
+        self.requests.take(&p.id, per_minute).map_err(too_many)?;
         Ok(p)
     }
 
@@ -332,12 +478,17 @@ impl Auth {
             ("who".into(), Value::String(who.into())),
             ("what".into(), Value::String(what.into())),
         ]);
-        self.db.execute(&Statement::Add { collection: "events".into(), records: vec![e] })?;
+        self.db.execute(&Statement::Add {
+            collection: "events".into(),
+            records: vec![e],
+        })?;
         Ok(())
     }
 
     pub fn events(&self) -> Result<Json> {
-        let Outcome::Records(r) = self.db.query("show the last 200 events", &Params::new())? else { unreachable!() };
+        let Outcome::Records(r) = self.db.query("show the last 200 events", &Params::new())? else {
+            unreachable!()
+        };
         Ok(r.records.iter().map(Value::to_json).collect())
     }
 }

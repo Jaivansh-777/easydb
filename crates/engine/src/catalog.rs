@@ -35,10 +35,13 @@ impl FieldType {
     }
     pub fn parse(s: &str) -> Result<FieldType> {
         use FieldType::*;
-        [Any, String, Number, Boolean, Date, Array, Object].into_iter().find(|t| t.as_str() == s).ok_or_else(|| {
-            Error::invalid(format!("'{s}' is not a field type"))
-                .hint("Use any, string, number, boolean, date, array or object")
-        })
+        [Any, String, Number, Boolean, Date, Array, Object]
+            .into_iter()
+            .find(|t| t.as_str() == s)
+            .ok_or_else(|| {
+                Error::invalid(format!("'{s}' is not a field type"))
+                    .hint("Use any, string, number, boolean, date, array or object")
+            })
     }
 }
 
@@ -69,23 +72,42 @@ fn flag(o: &Map<String, Json>, key: &str) -> Result<bool> {
 
 fn only_keys(o: &Map<String, Json>, allowed: &[&str], what: &str) -> Result<()> {
     match o.keys().find(|k| !allowed.contains(&k.as_str())) {
-        Some(k) => Err(Error::invalid(format!("Unknown {what} setting '{k}'")).hint(format!("Allowed: {}", allowed.join(", ")))),
+        Some(k) => Err(Error::invalid(format!("Unknown {what} setting '{k}'"))
+            .hint(format!("Allowed: {}", allowed.join(", ")))),
         None => Ok(()),
     }
 }
 
 impl FieldDef {
     pub fn new(name: &str, kind: FieldType) -> Self {
-        FieldDef { name: name.into(), kind, required: false, unique: false, indexed: false, default: None }
+        FieldDef {
+            name: name.into(),
+            kind,
+            required: false,
+            unique: false,
+            indexed: false,
+            default: None,
+        }
     }
 
     pub fn from_json(j: &Json) -> Result<FieldDef> {
-        let o = j.as_object().ok_or_else(|| Error::invalid("A field must be an object with a name"))?;
-        only_keys(o, &["name", "type", "required", "unique", "indexed", "default"], "field")?;
-        let name = o.get("name").and_then(Json::as_str).ok_or_else(|| Error::invalid("A field needs a name"))?;
+        let o = j
+            .as_object()
+            .ok_or_else(|| Error::invalid("A field must be an object with a name"))?;
+        only_keys(
+            o,
+            &["name", "type", "required", "unique", "indexed", "default"],
+            "field",
+        )?;
+        let name = o
+            .get("name")
+            .and_then(Json::as_str)
+            .ok_or_else(|| Error::invalid("A field needs a name"))?;
         check_field_name(name)?;
         if name == "id" {
-            return Err(Error::invalid("Every record already has an 'id' field, so it cannot be defined"));
+            return Err(Error::invalid(
+                "Every record already has an 'id' field, so it cannot be defined",
+            ));
         }
         let kind = match o.get("type") {
             None => FieldType::Any,
@@ -101,11 +123,16 @@ impl FieldDef {
             default: None,
         };
         if def.indexed && matches!(kind, FieldType::Array | FieldType::Object) {
-            return Err(Error::invalid(format!("'{name}' is a {} field, which cannot be indexed or unique", kind.as_str())));
+            return Err(Error::invalid(format!(
+                "'{name}' is a {} field, which cannot be indexed or unique",
+                kind.as_str()
+            )));
         }
         def.default = match o.get("default") {
             None | Some(Json::Null) => None,
-            Some(Json::String(s)) if kind == FieldType::Date && s == "now" => Some(DefaultValue::Now),
+            Some(Json::String(s)) if kind == FieldType::Date && s == "now" => {
+                Some(DefaultValue::Now)
+            }
             Some(v) => Some(DefaultValue::Value(def.accept(Value::from_json(v)?)?)),
         };
         Ok(def)
@@ -130,18 +157,32 @@ impl FieldDef {
     pub fn accept(&self, v: Value) -> Result<Value> {
         let v = match (self.kind, v) {
             (_, Value::Null) => return Ok(Value::Null),
-            (FieldType::Date, Value::String(s)) => Value::Date(parse_date(&s).ok_or_else(|| bad_date(&s))?),
+            (FieldType::Date, Value::String(s)) => {
+                Value::Date(parse_date(&s).ok_or_else(|| bad_date(&s))?)
+            }
             (_, v) => v,
         };
         if self.kind != FieldType::Any && v.type_name() != self.kind.as_str() {
-            return Err(Error::invalid(format!("'{}' must be a {}, but got a {}", self.name, self.kind.as_str(), v.type_name())));
+            return Err(Error::invalid(format!(
+                "'{}' must be a {}, but got a {}",
+                self.name,
+                self.kind.as_str(),
+                v.type_name()
+            )));
         }
         if self.indexed {
             let key = index_key(&v).ok_or_else(|| {
-                Error::invalid(format!("'{}' is indexed, so it cannot hold a {}", self.name, v.type_name()))
+                Error::invalid(format!(
+                    "'{}' is indexed, so it cannot hold a {}",
+                    self.name,
+                    v.type_name()
+                ))
             })?;
             if key.len() > MAX_INDEX_VALUE {
-                return Err(Error::invalid(format!("'{}' is indexed, so its text must be under {MAX_INDEX_VALUE} bytes", self.name)));
+                return Err(Error::invalid(format!(
+                    "'{}' is indexed, so its text must be under {MAX_INDEX_VALUE} bytes",
+                    self.name
+                )));
             }
         }
         Ok(v)
@@ -159,22 +200,34 @@ pub struct CollectionDef {
 
 impl CollectionDef {
     pub fn new(name: &str) -> Self {
-        CollectionDef { name: name.into(), ..Default::default() }
+        CollectionDef {
+            name: name.into(),
+            ..Default::default()
+        }
     }
     pub fn field(mut self, f: FieldDef) -> Self {
         self.fields.push(f);
         self
     }
     pub fn from_json(j: &Json) -> Result<Self> {
-        let o = j.as_object().ok_or_else(|| Error::invalid("Send an object with a collection name"))?;
+        let o = j
+            .as_object()
+            .ok_or_else(|| Error::invalid("Send an object with a collection name"))?;
         only_keys(o, &["name", "fields", "strict"], "collection")?;
-        let name = o.get("name").and_then(Json::as_str).ok_or_else(|| Error::invalid("A collection needs a name"))?;
+        let name = o
+            .get("name")
+            .and_then(Json::as_str)
+            .ok_or_else(|| Error::invalid("A collection needs a name"))?;
         let fields = match o.get("fields") {
             None => vec![],
             Some(Json::Array(a)) => a.iter().map(FieldDef::from_json).collect::<Result<_>>()?,
             Some(_) => return Err(Error::invalid("'fields' must be a list")),
         };
-        Ok(CollectionDef { name: name.into(), fields, strict: flag(o, "strict")? })
+        Ok(CollectionDef {
+            name: name.into(),
+            fields,
+            strict: flag(o, "strict")?,
+        })
     }
 }
 
@@ -234,7 +287,10 @@ impl Collection {
                 default,
             ])
         });
-        let indexes = self.indexes.iter().map(|(f, r)| Value::Array(vec![Value::String(f.clone()), n((*r).into())]));
+        let indexes = self
+            .indexes
+            .iter()
+            .map(|(f, r)| Value::Array(vec![Value::String(f.clone()), n((*r).into())]));
         Value::Array(vec![
             Value::String(self.info.name.clone()),
             n(self.root.into()),
@@ -248,15 +304,29 @@ impl Collection {
 
     fn from_value(v: Value) -> Option<Collection> {
         let Value::Array(a) = v else { return None };
-        let [Value::String(name), Value::Number(root), Value::Number(records), Value::Date(created), Value::Bool(strict), Value::Array(fields), Value::Array(indexes)] =
-            <[Value; 7]>::try_from(a).ok()?
+        let [
+            Value::String(name),
+            Value::Number(root),
+            Value::Number(records),
+            Value::Date(created),
+            Value::Bool(strict),
+            Value::Array(fields),
+            Value::Array(indexes),
+        ] = <[Value; 7]>::try_from(a).ok()?
         else {
             return None;
         };
         let fields = fields.into_iter().map(|f| {
             let Value::Array(f) = f else { return None };
-            let [Value::String(name), Value::String(kind), Value::Bool(required), Value::Bool(unique), Value::Bool(indexed), Value::Bool(now), default] =
-                <[Value; 7]>::try_from(f).ok()?
+            let [
+                Value::String(name),
+                Value::String(kind),
+                Value::Bool(required),
+                Value::Bool(unique),
+                Value::Bool(indexed),
+                Value::Bool(now),
+                default,
+            ] = <[Value; 7]>::try_from(f).ok()?
             else {
                 return None;
             };
@@ -265,32 +335,59 @@ impl Collection {
                 (false, Value::Null) => None,
                 (false, v) => Some(DefaultValue::Value(v)),
             };
-            Some(FieldDef { name, kind: FieldType::parse(&kind).ok()?, required, unique, indexed, default })
+            Some(FieldDef {
+                name,
+                kind: FieldType::parse(&kind).ok()?,
+                required,
+                unique,
+                indexed,
+                default,
+            })
         });
         let indexes = indexes.into_iter().map(|i| {
             let Value::Array(i) = i else { return None };
-            let [Value::String(f), Value::Number(r)] = <[Value; 2]>::try_from(i).ok()? else { return None };
+            let [Value::String(f), Value::Number(r)] = <[Value; 2]>::try_from(i).ok()? else {
+                return None;
+            };
             Some((f, r as PageId))
         });
         Some(Collection {
-            info: CollectionInfo { name, fields: fields.collect::<Option<_>>()?, strict, records: records as u64, created_at: created },
+            info: CollectionInfo {
+                name,
+                fields: fields.collect::<Option<_>>()?,
+                strict,
+                records: records as u64,
+                created_at: created,
+            },
             root: root as PageId,
             indexes: indexes.collect::<Option<_>>()?,
         })
     }
 
     pub fn save(&self, p: &mut impl PagesMut) -> Result<()> {
-        btree::put(p, CATALOG_ROOT, self.info.name.as_bytes(), &to_bytes(&self.to_value()))
+        btree::put(
+            p,
+            CATALOG_ROOT,
+            self.info.name.as_bytes(),
+            &to_bytes(&self.to_value()),
+        )
     }
 }
 
 pub fn list(p: &impl Pages) -> Result<Vec<Collection>> {
     let mut out = vec![];
-    btree::scan(p, CATALOG_ROOT, Bound::Unbounded, Bound::Unbounded, false, &mut |_, v| {
-        let c = Collection::from_value(from_bytes(&v.load(p)?)?);
-        out.push(c.ok_or_else(|| Error::corrupt("A collection description is damaged"))?);
-        Ok(ControlFlow::Continue(()))
-    })?;
+    btree::scan(
+        p,
+        CATALOG_ROOT,
+        Bound::Unbounded,
+        Bound::Unbounded,
+        false,
+        &mut |_, v| {
+            let c = Collection::from_value(from_bytes(&v.load(p)?)?);
+            out.push(c.ok_or_else(|| Error::corrupt("A collection description is damaged"))?);
+            Ok(ControlFlow::Continue(()))
+        },
+    )?;
     Ok(out)
 }
 
@@ -312,12 +409,17 @@ pub fn require(p: &impl Pages, name: &str) -> Result<Collection> {
         return Ok(c);
     }
     let names: Vec<_> = list(p)?.into_iter().map(|c| c.info.name).collect();
-    let e = Error::new(ErrorCode::CollectionNotFound, format!("There is no collection called '{name}'"));
-    Err(match crate::query::closest(name, names.iter().map(String::as_str)) {
-        Some(n) => e.hint(format!("Did you mean '{n}'?")),
-        None if names.is_empty() => e.hint("The database has no collections yet"),
-        None => e.hint(format!("Collections: {}", names.join(", "))),
-    })
+    let e = Error::new(
+        ErrorCode::CollectionNotFound,
+        format!("There is no collection called '{name}'"),
+    );
+    Err(
+        match crate::query::closest(name, names.iter().map(String::as_str)) {
+            Some(n) => e.hint(format!("Did you mean '{n}'?")),
+            None if names.is_empty() => e.hint("The database has no collections yet"),
+            None => e.hint(format!("Collections: {}", names.join(", "))),
+        },
+    )
 }
 
 /// Finds the stored name for a word used in EasyQuery: `customer` and `Customers` reach `customers`.
@@ -331,7 +433,9 @@ pub fn resolve(p: &impl Pages, word: &str) -> Result<Option<String>> {
     forms.extend(w.strip_suffix("ies").map(|s| format!("{s}y")));
     forms.extend(w.strip_suffix("es").map(str::to_string));
     forms.extend(w.strip_suffix('s').map(str::to_string));
-    Ok(forms.iter().find_map(|f| names.iter().find(|n| n.to_lowercase() == *f).cloned()))
+    Ok(forms
+        .iter()
+        .find_map(|f| names.iter().find(|n| n.to_lowercase() == *f).cloned()))
 }
 
 pub fn plural(word: &str) -> String {
@@ -350,33 +454,54 @@ pub fn plural(word: &str) -> String {
 pub fn check_name(name: &str) -> Result<()> {
     let ok = name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     if ok {
         return Ok(());
     }
-    Err(Error::invalid(format!("'{name}' is not a valid collection name"))
-        .hint("Start with a letter, then use letters, numbers, - or _ (64 characters at most)"))
+    Err(
+        Error::invalid(format!("'{name}' is not a valid collection name"))
+            .hint("Start with a letter, then use letters, numbers, - or _ (64 characters at most)"),
+    )
 }
 
 pub fn create(p: &mut impl PagesMut, def: &CollectionDef) -> Result<Collection> {
     check_name(&def.name)?;
-    if let Some(c) = list(p)?.into_iter().find(|c| c.info.name.eq_ignore_ascii_case(&def.name)) {
-        return Err(Error::new(ErrorCode::CollectionExists, format!("A collection called '{}' already exists", c.info.name)));
+    if let Some(c) = list(p)?
+        .into_iter()
+        .find(|c| c.info.name.eq_ignore_ascii_case(&def.name))
+    {
+        return Err(Error::new(
+            ErrorCode::CollectionExists,
+            format!("A collection called '{}' already exists", c.info.name),
+        ));
     }
     if def.fields.len() > MAX_FIELDS {
-        return Err(Error::invalid(format!("A schema can have at most {MAX_FIELDS} fields")));
+        return Err(Error::invalid(format!(
+            "A schema can have at most {MAX_FIELDS} fields"
+        )));
     }
     let mut indexes = vec![];
     for (i, f) in def.fields.iter().enumerate() {
         if def.fields[..i].iter().any(|g| g.name == f.name) {
-            return Err(Error::invalid(format!("The field '{}' is listed twice", f.name)));
+            return Err(Error::invalid(format!(
+                "The field '{}' is listed twice",
+                f.name
+            )));
         }
         if f.indexed {
             indexes.push((f.name.clone(), btree::create(p)?));
         }
     }
     let c = Collection {
-        info: CollectionInfo { name: def.name.clone(), fields: def.fields.clone(), strict: def.strict, records: 0, created_at: now_ms() },
+        info: CollectionInfo {
+            name: def.name.clone(),
+            fields: def.fields.clone(),
+            strict: def.strict,
+            records: 0,
+            created_at: now_ms(),
+        },
         root: btree::create(p)?,
         indexes,
     };

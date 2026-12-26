@@ -27,7 +27,9 @@ pub fn fail(at: usize, len: usize, message: impl Into<String>) -> Error {
     e
 }
 
-const SYMBOLS: [&str; 17] = ["!=", "<>", ">=", "<=", "==", "=", ">", "<", "(", ")", "[", "]", "{", "}", ",", ":", "."];
+const SYMBOLS: [&str; 17] = [
+    "!=", "<>", ">=", "<=", "==", "=", ">", "<", "(", ")", "[", "]", "{", "}", ",", ":", ".",
+];
 
 pub fn lex(src: &str) -> Result<Vec<Token>> {
     let c: Vec<char> = src.chars().collect();
@@ -54,8 +56,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
                 loop {
                     match c.get(i) {
                         None => {
-                            return Err(fail(start, c.len() - start, "This text has no closing quote")
-                                .hint("Add a matching quote at the end of the text"));
+                            return Err(fail(
+                                start,
+                                c.len() - start,
+                                "This text has no closing quote",
+                            )
+                            .hint("Add a matching quote at the end of the text"));
                         }
                         Some(&x) if closes(x) => break,
                         Some('\\') => {
@@ -63,7 +69,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
                             match c.get(i) {
                                 Some('n') => s.push('\n'),
                                 Some('t') => s.push('\t'),
-                                Some(&x) if x == '\\' || x == '"' || x == '\'' || x == '`' => s.push(x),
+                                Some(&x) if x == '\\' || x == '"' || x == '\'' || x == '`' => {
+                                    s.push(x)
+                                }
                                 _ => {
                                     return Err(fail(i - 1, 2, "Unknown escape in text")
                                         .hint("Use \\\\ for a backslash, or \\\" \\' \\n \\t"));
@@ -75,7 +83,11 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
                     i += 1;
                 }
                 i += 1;
-                if ch == '`' { Tok::Name(s) } else { Tok::Text(s) }
+                if ch == '`' {
+                    Tok::Name(s)
+                } else {
+                    Tok::Text(s)
+                }
             }
             ':' if c.get(i + 1).is_some_and(|x| x.is_alphabetic() || *x == '_') => {
                 i += 1;
@@ -84,7 +96,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
                 }
                 Tok::Param(c[start + 1..i].iter().collect())
             }
-            _ if ch.is_ascii_digit() || (ch == '-' && c.get(i + 1).is_some_and(char::is_ascii_digit)) => {
+            _ if ch.is_ascii_digit()
+                || (ch == '-' && c.get(i + 1).is_some_and(char::is_ascii_digit)) =>
+            {
                 i += 1;
                 while i < c.len()
                     && (is_word(c[i])
@@ -94,9 +108,14 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
                     i += 1;
                 }
                 let s: String = c[start..i].iter().collect();
-                let n = s.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| {
-                    fail(start, i - start, format!("'{s}' is not a number")).hint(format!("If it is text, put it in quotes: \"{s}\""))
-                })?;
+                let n = s
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| {
+                        fail(start, i - start, format!("'{s}' is not a number"))
+                            .hint(format!("If it is text, put it in quotes: \"{s}\""))
+                    })?;
                 Tok::Number(crate::value::checked_number(n).map_err(|mut e| {
                     e.code = ErrorCode::Query;
                     e.span = Some((start, i - start));
@@ -105,23 +124,40 @@ pub fn lex(src: &str) -> Result<Vec<Token>> {
             }
             _ if is_word(ch) => {
                 // A hyphen inside a word belongs to it, so `blog-posts` is one name.
-                while i < c.len() && (is_word(c[i]) || (c[i] == '-' && c.get(i + 1).is_some_and(|x| is_word(*x)))) {
+                while i < c.len()
+                    && (is_word(c[i]) || (c[i] == '-' && c.get(i + 1).is_some_and(|x| is_word(*x))))
+                {
                     i += 1;
                 }
                 Tok::Word(c[start..i].iter().collect())
             }
             _ => {
                 let rest: String = c[i..c.len().min(i + 2)].iter().collect();
-                let sym = SYMBOLS.into_iter().find(|s| rest.starts_with(s)).ok_or_else(|| {
-                    let e = fail(start, 1, format!("Unexpected character '{ch}'"));
-                    if ch == ';' { e.hint("Write one query at a time, without a semicolon") } else { e }
-                })?;
+                let sym = SYMBOLS
+                    .into_iter()
+                    .find(|s| rest.starts_with(s))
+                    .ok_or_else(|| {
+                        let e = fail(start, 1, format!("Unexpected character '{ch}'"));
+                        if ch == ';' {
+                            e.hint("Write one query at a time, without a semicolon")
+                        } else {
+                            e
+                        }
+                    })?;
                 i += sym.len();
                 Tok::Sym(sym)
             }
         };
-        out.push(Token { tok, at: start, len: i - start });
+        out.push(Token {
+            tok,
+            at: start,
+            len: i - start,
+        });
     }
-    out.push(Token { tok: Tok::End, at: c.len(), len: 0 });
+    out.push(Token {
+        tok: Tok::End,
+        at: c.len(),
+        len: 0,
+    });
     Ok(out)
 }

@@ -102,8 +102,10 @@ fn verify(p: &PageBuf, id: PageId) -> Result<()> {
     if get_u32(p, 0) == crc32fast::hash(&p[4..]) {
         Ok(())
     } else {
-        Err(Error::corrupt(format!("Page {id} in the data file is damaged (checksum mismatch)"))
-            .hint("Restore from your latest backup"))
+        Err(Error::corrupt(format!(
+            "Page {id} in the data file is damaged (checksum mismatch)"
+        ))
+        .hint("Restore from your latest backup"))
     }
 }
 
@@ -130,11 +132,15 @@ impl Header {
     }
     fn from_page(p: &PageBuf) -> Result<Header> {
         if &p[16..24] != DATA_MAGIC {
-            return Err(Error::corrupt("This is not an EasyDB data file, or it uses a different format version"));
+            return Err(Error::corrupt(
+                "This is not an EasyDB data file, or it uses a different format version",
+            ));
         }
         verify(p, 0)?;
         if get_u32(p, 24) as usize != PAGE_SIZE {
-            return Err(Error::corrupt("The data file uses an unsupported page size"));
+            return Err(Error::corrupt(
+                "The data file uses an unsupported page size",
+            ));
         }
         Ok(Header {
             page_count: get_u32(p, 28),
@@ -233,13 +239,28 @@ fn data_path(dir: &Path) -> PathBuf {
     dir.join("data.edb")
 }
 
+/// Options for files that hold data: only the current user may read them.
+pub fn private_file() -> OpenOptions {
+    let mut o = OpenOptions::new();
+    o.write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o
+}
+
 /// Writes a complete file next to `path`, syncs it, then renames it into place.
-pub fn write_atomically(path: &Path, fill: impl FnOnce(&mut std::io::BufWriter<File>) -> Result<()>) -> Result<()> {
-    let mut name = path.file_name().ok_or_else(|| Error::new(ErrorCode::BadRequest, "That path has no file name"))?.to_os_string();
+pub fn write_atomically(
+    path: &Path,
+    fill: impl FnOnce(&mut std::io::BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| Error::new(ErrorCode::BadRequest, "That path has no file name"))?
+        .to_os_string();
     name.push(".tmp");
     let tmp = path.with_file_name(name);
     let run = || -> Result<()> {
-        let mut w = std::io::BufWriter::new(File::create(&tmp)?);
+        let mut w = std::io::BufWriter::new(private_file().create(true).truncate(true).open(&tmp)?);
         fill(&mut w)?;
         let f = w.into_inner().map_err(|e| e.into_error())?;
         f.sync_all()?;
@@ -268,18 +289,28 @@ fn parse_batch(b: &[u8], at: usize, salt: u64) -> Option<Batch> {
     let body = (get_u32(head, 20) as usize).checked_mul(PAGE_SIZE + 4)?;
     let crc_at = at.checked_add(BATCH_HEADER)?.checked_add(body)?;
     let crc = b.get(crc_at..crc_at + 4)?;
-    (crc32fast::hash(&b[at..crc_at]) == get_u32(crc, 0)).then(|| Batch { txid: get_u64(head, 4), end: crc_at + 4 })
+    (crc32fast::hash(&b[at..crc_at]) == get_u32(crc, 0)).then(|| Batch {
+        txid: get_u64(head, 4),
+        end: crc_at + 4,
+    })
 }
 
 impl Store {
     pub fn open(dir: &Path, opts: StoreOptions) -> Result<Store> {
         std::fs::create_dir_all(dir)?;
-        let lock = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("lock"))?;
+        let lock = private_file()
+            .create(true)
+            .truncate(false)
+            .open(dir.join("lock"))?;
         lock.try_lock().map_err(|e| match e {
-            TryLockError::WouldBlock => {
-                Error::new(ErrorCode::Locked, format!("The database in {} is already open in another process", dir.display()))
-                    .hint("Stop the other EasyDB server first: easydb stop")
-            }
+            TryLockError::WouldBlock => Error::new(
+                ErrorCode::Locked,
+                format!(
+                    "The database in {} is already open in another process",
+                    dir.display()
+                ),
+            )
+            .hint("Stop the other EasyDB server first: easydb stop"),
             TryLockError::Error(e) => e.into(),
         })?;
 
@@ -287,11 +318,18 @@ impl Store {
         let wal_path = dir.join("wal.log");
         if !path.exists() {
             if std::fs::metadata(&wal_path).is_ok_and(|m| m.len() > WAL_HEADER) {
-                return Err(Error::corrupt("data.edb is missing but wal.log still has data in it")
-                    .hint("Put data.edb back, or restore from a backup"));
+                return Err(
+                    Error::corrupt("data.edb is missing but wal.log still has data in it")
+                        .hint("Put data.edb back, or restore from a backup"),
+                );
             }
             write_atomically(&path, |w| {
-                let header = Header { page_count: 2, free_head: 0, free_count: 0, txid: 0 };
+                let header = Header {
+                    page_count: 2,
+                    free_head: 0,
+                    free_count: 0,
+                    txid: 0,
+                };
                 w.write_all(&header.to_page())?;
                 let mut root = [0; PAGE_SIZE];
                 root[4] = T_LEAF;
@@ -301,7 +339,11 @@ impl Store {
             })?;
         }
         let file = OpenOptions::new().read(true).write(true).open(&path)?;
-        let wal = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&wal_path)?;
+        let wal = private_file()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .open(&wal_path)?;
 
         let mut bytes = vec![0; wal.metadata()?.len() as usize];
         read_at(&wal, &mut bytes, 0)?;
@@ -317,7 +359,8 @@ impl Store {
             let mut last: Option<u64> = None;
             while let Some(batch) = parse_batch(&bytes, at, salt) {
                 if last.is_some_and(|t| batch.txid != t + 1) {
-                    return Err(Error::corrupt("The write-ahead log is out of order").hint("Restore from your latest backup"));
+                    return Err(Error::corrupt("The write-ahead log is out of order")
+                        .hint("Restore from your latest backup"));
                 }
                 let mut p = at + BATCH_HEADER;
                 while p < batch.end - 4 {
@@ -333,7 +376,10 @@ impl Store {
             // a bad one means committed data was damaged, not that a write was interrupted.
             let magic = BATCH_MAGIC.to_le_bytes();
             let mut scan = at + 1;
-            while let Some(i) = bytes.get(scan..).and_then(|t| t.windows(4).position(|w| w == magic)) {
+            while let Some(i) = bytes
+                .get(scan..)
+                .and_then(|t| t.windows(4).position(|w| w == magic))
+            {
                 if parse_batch(&bytes, scan + i, salt).is_some() {
                     return Err(Error::corrupt("The write-ahead log is damaged in the middle, so committed changes are unreadable")
                         .hint("Restore from your latest backup"));
@@ -342,10 +388,12 @@ impl Store {
             }
         } else {
             if bytes.len() > WAL_HEADER as usize {
-                return Err(Error::corrupt("The write-ahead log has a damaged header").hint("Restore from your latest backup"));
+                return Err(Error::corrupt("The write-ahead log has a damaged header")
+                    .hint("Restore from your latest backup"));
             }
             let mut b = [0; 8];
-            getrandom::fill(&mut b).map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
+            getrandom::fill(&mut b)
+                .map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
             salt = u64::from_le_bytes(b);
             let mut head = [0; WAL_HEADER as usize];
             head[..8].copy_from_slice(WAL_MAGIC);
@@ -361,14 +409,20 @@ impl Store {
             Some(p) => Header::from_page(p)?,
             None => {
                 let mut p = [0; PAGE_SIZE];
-                read_at(&file, &mut p, 0).map_err(|_| Error::corrupt("The data file is too short to be an EasyDB database"))?;
+                read_at(&file, &mut p, 0).map_err(|_| {
+                    Error::corrupt("The data file is too short to be an EasyDB database")
+                })?;
                 Header::from_page(&p)?
             }
         };
         let store = Store {
             file,
             state: RwLock::new(State { header, logged }),
-            writer: Mutex::new(Writer { wal, wal_len: WAL_HEADER, salt }),
+            writer: Mutex::new(Writer {
+                wal,
+                wal_len: WAL_HEADER,
+                salt,
+            }),
             cache: (0..CACHE_SHARDS).map(|_| Mutex::default()).collect(),
             opts,
             failed: AtomicBool::new(false),
@@ -387,7 +441,9 @@ impl Store {
             return Ok(p.clone());
         }
         if id >= state.header.page_count {
-            return Err(Error::corrupt(format!("Page {id} is outside the data file")));
+            return Err(Error::corrupt(format!(
+                "Page {id} is outside the data file"
+            )));
         }
         let shard = &self.cache[id as usize % CACHE_SHARDS];
         if let Some(p) = shard.lock().get(id) {
@@ -397,13 +453,20 @@ impl Store {
         read_at(&self.file, &mut buf, u64::from(id) * PAGE_SIZE as u64)?;
         verify(&buf, id)?;
         let page = Arc::new(buf);
-        shard.lock().put(id, page.clone(), (self.opts.cache_pages / CACHE_SHARDS).max(4));
+        shard.lock().put(
+            id,
+            page.clone(),
+            (self.opts.cache_pages / CACHE_SHARDS).max(4),
+        );
         Ok(page)
     }
 
     /// Waits for the writer to publish, then sees one unchanging committed state.
     pub fn read(&self) -> ReadTxn<'_> {
-        ReadTxn { store: self, state: self.state.read() }
+        ReadTxn {
+            store: self,
+            state: self.state.read(),
+        }
     }
 
     /// Only one write transaction exists at a time; others wait here.
@@ -411,7 +474,12 @@ impl Store {
         let writer = self.writer.lock();
         self.check_writable()?;
         let header = self.state.read().header;
-        Ok(WriteTxn { store: self, writer, header, dirty: HashMap::new() })
+        Ok(WriteTxn {
+            store: self,
+            writer,
+            header,
+            dirty: HashMap::new(),
+        })
     }
 
     pub fn writes_stopped(&self) -> bool {
@@ -420,8 +488,11 @@ impl Store {
 
     fn check_writable(&self) -> Result<()> {
         if self.writes_stopped() {
-            return Err(Error::new(ErrorCode::WritesStopped, "A disk error stopped all writes to protect your data")
-                .hint("Check the disk, then restart EasyDB"));
+            return Err(Error::new(
+                ErrorCode::WritesStopped,
+                "A disk error stopped all writes to protect your data",
+            )
+            .hint("Check the disk, then restart EasyDB"));
         }
         Ok(())
     }
@@ -447,7 +518,11 @@ impl Store {
                 let mut ids: Vec<_> = state.logged.keys().copied().collect();
                 ids.sort_unstable();
                 for id in ids {
-                    self.stop_writes(write_at(&self.file, &state.logged[&id][..], u64::from(id) * PAGE_SIZE as u64))?;
+                    self.stop_writes(write_at(
+                        &self.file,
+                        &state.logged[&id][..],
+                        u64::from(id) * PAGE_SIZE as u64,
+                    ))?;
                 }
                 if self.opts.sync {
                     self.stop_writes(self.file.sync_all())?;
@@ -458,7 +533,11 @@ impl Store {
         {
             let mut state = self.state.write();
             for (id, page) in state.logged.drain() {
-                self.cache[id as usize % CACHE_SHARDS].lock().put(id, page, (self.opts.cache_pages / CACHE_SHARDS).max(4));
+                self.cache[id as usize % CACHE_SHARDS].lock().put(
+                    id,
+                    page,
+                    (self.opts.cache_pages / CACHE_SHARDS).max(4),
+                );
             }
         }
         self.stop_writes(w.wal.set_len(WAL_HEADER))?;
@@ -531,14 +610,21 @@ impl PagesMut for WriteTxn<'_> {
         if id != 0 {
             let p = self.page(id)?;
             if p[4] != T_FREE {
-                return Err(Error::corrupt(format!("Page {id} is on the free list but is in use")));
+                return Err(Error::corrupt(format!(
+                    "Page {id} is on the free list but is in use"
+                )));
             }
             self.header.free_head = get_u32(&p[..], 8);
             self.header.free_count -= 1;
             return Ok(id);
         }
         let id = self.header.page_count;
-        self.header.page_count = id.checked_add(1).ok_or_else(|| Error::new(ErrorCode::TooLarge, "The database has reached its maximum size"))?;
+        self.header.page_count = id.checked_add(1).ok_or_else(|| {
+            Error::new(
+                ErrorCode::TooLarge,
+                "The database has reached its maximum size",
+            )
+        })?;
         Ok(id)
     }
     fn free(&mut self, id: PageId) -> Result<()> {
@@ -556,7 +642,12 @@ impl WriteTxn<'_> {
     /// Replaces the whole database with the pages of a backup file.
     pub fn replace_with(&mut self, path: &Path) -> Result<()> {
         let bytes = std::fs::read(path)?;
-        let bad = || Error::corrupt(format!("{} is not a complete EasyDB backup", path.display()));
+        let bad = || {
+            Error::corrupt(format!(
+                "{} is not a complete EasyDB backup",
+                path.display()
+            ))
+        };
         let (pages, rest) = bytes.as_chunks::<PAGE_SIZE>();
         let header = Header::from_page(pages.first().ok_or_else(bad)?)?;
         if !rest.is_empty() || pages.len() != header.page_count as usize {
@@ -567,7 +658,10 @@ impl WriteTxn<'_> {
             verify(page, id as PageId)?;
             self.dirty.insert(id as PageId, Arc::new(*page));
         }
-        self.header = Header { txid: self.header.txid, ..header };
+        self.header = Header {
+            txid: self.header.txid,
+            ..header
+        };
         Ok(())
     }
 

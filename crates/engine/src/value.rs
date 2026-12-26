@@ -63,7 +63,9 @@ impl Value {
     }
 
     pub fn set_path(&mut self, path: &[String], value: Value) -> Result<()> {
-        let (first, rest) = path.split_first().ok_or_else(|| Error::invalid("Empty field name"))?;
+        let (first, rest) = path
+            .split_first()
+            .ok_or_else(|| Error::invalid("Empty field name"))?;
         let Value::Object(_) = self else {
             return Err(Error::invalid(format!(
                 "Cannot set '{first}' because the value around it is a {}, not an object",
@@ -77,12 +79,20 @@ impl Value {
         if matches!(self.get(first), None | Some(Value::Null)) {
             self.set(first, Value::Object(vec![]));
         }
-        let Value::Object(o) = self else { unreachable!() };
-        o.iter_mut().find(|(k, _)| k == first).unwrap().1.set_path(rest, value)
+        let Value::Object(o) = self else {
+            unreachable!()
+        };
+        o.iter_mut()
+            .find(|(k, _)| k == first)
+            .unwrap()
+            .1
+            .set_path(rest, value)
     }
 
     pub fn unset_path(&mut self, path: &[String]) {
-        let (Some((first, rest)), Value::Object(o)) = (path.split_first(), self) else { return };
+        let (Some((first, rest)), Value::Object(o)) = (path.split_first(), self) else {
+            return;
+        };
         if rest.is_empty() {
             o.retain(|(k, _)| k != first);
         } else if let Some((_, v)) = o.iter_mut().find(|(k, _)| k == first) {
@@ -132,26 +142,36 @@ impl Value {
 
     fn from_json_at(json: &Json, depth: usize) -> Result<Value> {
         if depth > MAX_DEPTH {
-            return Err(Error::invalid(format!("Data is nested more than {MAX_DEPTH} levels deep")));
+            return Err(Error::invalid(format!(
+                "Data is nested more than {MAX_DEPTH} levels deep"
+            )));
         }
         Ok(match json {
             Json::Null => Value::Null,
             Json::Bool(b) => Value::Bool(*b),
             Json::Number(n) => {
                 let f = n.as_f64().filter(|f| f.is_finite());
-                let f = f.ok_or_else(|| Error::invalid(format!("{n} is not a number EasyDB can store")))?;
+                let f = f.ok_or_else(|| {
+                    Error::invalid(format!("{n} is not a number EasyDB can store"))
+                })?;
                 Value::Number(checked_number(f)?)
             }
             Json::String(s) => Value::String(s.clone()),
-            Json::Array(a) => {
-                Value::Array(a.iter().map(|v| Self::from_json_at(v, depth + 1)).collect::<Result<_>>()?)
-            }
+            Json::Array(a) => Value::Array(
+                a.iter()
+                    .map(|v| Self::from_json_at(v, depth + 1))
+                    .collect::<Result<_>>()?,
+            ),
             Json::Object(o) => {
                 if o.len() == 1
                     && let Some(d) = o.get("$date")
                 {
-                    let text = d.as_str().ok_or_else(|| Error::invalid("$date needs text like \"2026-01-31\""))?;
-                    return parse_date(text).map(Value::Date).ok_or_else(|| bad_date(text));
+                    let text = d
+                        .as_str()
+                        .ok_or_else(|| Error::invalid("$date needs text like \"2026-01-31\""))?;
+                    return parse_date(text)
+                        .map(Value::Date)
+                        .ok_or_else(|| bad_date(text));
                 }
                 let mut out = Vec::with_capacity(o.len());
                 for (k, v) in o {
@@ -178,14 +198,18 @@ impl Value {
             Value::Date(ms) if typed => serde_json::json!({ "$date": format_date(*ms) }),
             Value::Null => Json::Null,
             Value::Bool(b) => Json::Bool(*b),
-            Value::Number(n) if n.fract() == 0.0 && n.abs() <= MAX_SAFE_INT => Json::from(*n as i64),
+            Value::Number(n) if n.fract() == 0.0 && n.abs() <= MAX_SAFE_INT => {
+                Json::from(*n as i64)
+            }
             Value::Number(n) => Number::from_f64(*n).map_or(Json::Null, Json::Number),
             Value::Date(ms) => Json::String(format_date(*ms)),
             Value::String(s) => Json::String(s.clone()),
             Value::Array(a) => Json::Array(a.iter().map(|v| v.write_json(typed)).collect()),
-            Value::Object(o) => {
-                Json::Object(o.iter().map(|(k, v)| (k.clone(), v.write_json(typed))).collect::<Map<_, _>>())
-            }
+            Value::Object(o) => Json::Object(
+                o.iter()
+                    .map(|(k, v)| (k.clone(), v.write_json(typed)))
+                    .collect::<Map<_, _>>(),
+            ),
         }
     }
 }
@@ -204,8 +228,10 @@ pub(crate) fn check_field_name(name: &str) -> Result<()> {
         return Err(Error::invalid("Field names must be 1 to 128 bytes long"));
     }
     if name.contains('.') || name.starts_with('$') || name.chars().any(char::is_control) {
-        return Err(Error::invalid(format!("'{name}' is not a valid field name"))
-            .hint("Field names cannot contain dots or start with $"));
+        return Err(
+            Error::invalid(format!("'{name}' is not a valid field name"))
+                .hint("Field names cannot contain dots or start with $"),
+        );
     }
     Ok(())
 }
@@ -231,7 +257,11 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + i64::from(m <= 2),
+        m,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 /// Parses `YYYY-MM-DD` or an ISO 8601 date and time. A time without a zone is read as UTC.
@@ -239,7 +269,9 @@ pub fn parse_date(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     let num = |from: usize, to: usize| -> Option<i64> {
         let s = b.get(from..to)?;
-        s.iter().all(u8::is_ascii_digit).then(|| s.iter().fold(0, |n, c| n * 10 + i64::from(c - b'0')))
+        s.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| s.iter().fold(0, |n, c| n * 10 + i64::from(c - b'0')))
     };
     let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
     if b[4] != b'-' || b[7] != b'-' || !(1..=12).contains(&m) || d < 1 {
@@ -321,12 +353,33 @@ mod tests {
     #[test]
     fn dates_round_trip() {
         assert_eq!(parse_date("1970-01-01"), Some(0));
-        assert_eq!(parse_date("2000-02-29T12:30:45.123Z"), Some(951_827_445_123));
-        assert_eq!(parse_date("2026-01-31T05:30:00+05:30"), parse_date("2026-01-31"));
-        for t in ["2026-02-30", "2026-13-01", "26-01-01", "2026-01-01T25:00", "2026-01-01T10:00:00.", "2026/01/01", "", "é026-01-01"] {
+        assert_eq!(
+            parse_date("2000-02-29T12:30:45.123Z"),
+            Some(951_827_445_123)
+        );
+        assert_eq!(
+            parse_date("2026-01-31T05:30:00+05:30"),
+            parse_date("2026-01-31")
+        );
+        for t in [
+            "2026-02-30",
+            "2026-13-01",
+            "26-01-01",
+            "2026-01-01T25:00",
+            "2026-01-01T10:00:00.",
+            "2026/01/01",
+            "",
+            "é026-01-01",
+        ] {
             assert_eq!(parse_date(t), None, "{t}");
         }
-        for ms in [0, -1, 951_827_445_123, -62_135_596_800_000, 253_402_300_799_999] {
+        for ms in [
+            0,
+            -1,
+            951_827_445_123,
+            -62_135_596_800_000,
+            253_402_300_799_999,
+        ] {
             assert_eq!(parse_date(&format_date(ms)), Some(ms));
         }
     }
@@ -340,7 +393,13 @@ mod tests {
     #[test]
     fn numbers_that_lose_digits_are_refused() {
         assert!(Value::from_json(&serde_json::json!(9_007_199_254_740_993_i64)).is_err());
-        assert_eq!(Value::from_json(&serde_json::json!(42)).unwrap().to_json(), serde_json::json!(42));
-        assert_eq!(Value::from_json(&serde_json::json!(1.5)).unwrap().to_json(), serde_json::json!(1.5));
+        assert_eq!(
+            Value::from_json(&serde_json::json!(42)).unwrap().to_json(),
+            serde_json::json!(42)
+        );
+        assert_eq!(
+            Value::from_json(&serde_json::json!(1.5)).unwrap().to_json(),
+            serde_json::json!(1.5)
+        );
     }
 }

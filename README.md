@@ -1,0 +1,101 @@
+# EasyDB
+
+**A database anyone can understand.**
+
+EasyDB stores the data behind small websites and apps: contact forms, bookings, members, products. You can ask it questions in plain words, use it from JavaScript, or open its dashboard and edit records like a table.
+
+```text
+add customer with name "Rahul" and city "Sirsa"
+show customers where city is "Sirsa" sorted by name
+```
+
+It is one program with its own storage engine, written in Rust. It does not run on top of another database, and it needs no cloud account and no AI service. The plain-word queries follow a [fixed grammar](docs/QUERY_LANGUAGE.md), so the same sentence always means the same thing.
+
+> **Status: 0.1, early.** The features listed below work and are tested, including recovery after a killed process. EasyDB has not yet run in production anywhere. Keep backups, and read the [limits](#limits) first.
+
+![The table editor](docs/images/table.png)
+
+## Quick start
+
+You need a recent [Rust](https://rustup.rs) (1.89 at least; tested with 1.99) and Node 22 or newer. There are no ready-made downloads yet.
+
+```sh
+npm --prefix dashboard ci && npm --prefix dashboard run build
+cargo install --path crates/cli
+
+mkdir my-data && cd my-data
+easydb init      # prints your admin key once: save it
+easydb start
+```
+
+Open <http://localhost:8080> and sign in with the admin key. In another terminal, in the same folder:
+
+```sh
+easydb query 'add customer with name "Rahul" and city "Sirsa"'
+easydb query 'show all customers'
+```
+
+## From JavaScript
+
+The SDK is not on npm. **The npm package called `easydb` is a different project.** Install ours from this folder:
+
+```sh
+npm install ./path/to/easydb/sdk/js
+```
+
+```js
+import { EasyDB } from "@easydb/client";
+
+const db = new EasyDB({ url: "http://localhost:8081", apiKey: process.env.EASYDB_API_KEY });
+const customers = db.collection("customers");
+
+const rahul = await customers.add({ name: "Rahul", city: "Sirsa" });
+await customers.where("city", "is", "Sirsa").sort("name").get();
+await customers.find(rahul.id).update({ city: "Hisar" });
+await customers.find(rahul.id).delete();
+```
+
+Use it on your server, never inside a web page. [How to keep keys safe](docs/SECURITY.md).
+
+## What works today
+
+| Area | Included |
+| --- | --- |
+| Storage | Pages with checksums, write-ahead log, crash recovery, B+ tree indexes, unique fields |
+| Transactions | Several changes together or not at all, serializable |
+| Queries | Plain words or structured, filters, sorting, paging, nested fields, parameters |
+| Schema | Optional: types, required, unique, defaults, strict mode |
+| Access | Hashed API keys, rights per collection, rate limits, browser origin rules |
+| Tools | Command line, dashboard, JavaScript SDK with types, backup and restore |
+
+[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) says how each part is tested.
+
+## Limits
+
+- One server, one process. No replication and no automatic failover.
+- One write transaction at a time. Reads run together with a writer, but a long read delays the moment a commit finishes.
+- A query that sorts without an index loads all matches into memory. Restoring a backup loads the whole file into memory.
+- One record can be 4 MB at most. Store files somewhere else.
+- No joins, sums or full-text ranking.
+- No built-in HTTPS or encryption of the data file. See [self-hosting](docs/SELF_HOSTING.md).
+- Developed and tested on Linux only. macOS and Windows are untested.
+- The file format may change before 1.0.
+
+## Speed
+
+On a laptop with an SSD and 100,000 records, a read by id took about 0.002 ms inside the engine, and a saved single insert about 0.7 ms. [Method and all results](docs/BENCHMARKS.md).
+
+## Learn more
+
+- [Getting started](docs/GETTING_STARTED.md)
+- [Installation](docs/INSTALLATION.md)
+- [Query language](docs/QUERY_LANGUAGE.md)
+- [JavaScript SDK](docs/JAVASCRIPT_SDK.md)
+- [Self-hosting](docs/SELF_HOSTING.md)
+- [Security guide](docs/SECURITY.md)
+- [Storage engine](docs/STORAGE_ENGINE.md)
+- [Questions](docs/FAQ.md)
+- [Three example apps](examples/README.md)
+- [Architecture](ARCHITECTURE.md), [decisions](DECISIONS.md) and [roadmap](ROADMAP.md)
+
+[Contributions](CONTRIBUTING.md) are welcome. MIT license.

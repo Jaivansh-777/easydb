@@ -16,7 +16,11 @@ fn snapshot(from: &Path) -> tempfile::TempDir {
 }
 
 fn big_wal() -> Options {
-    Options { sync: false, checkpoint_pages: 100_000, ..Options::default() }
+    Options {
+        sync: false,
+        checkpoint_pages: 100_000,
+        ..Options::default()
+    }
 }
 
 #[test]
@@ -24,7 +28,10 @@ fn data_survives_a_clean_restart() {
     let dir = tempfile::tempdir().unwrap();
     for round in 0..5 {
         let db = open(&dir);
-        assert_eq!(db.collections().unwrap().first().map_or(0, |c| c.records), round * 50);
+        assert_eq!(
+            db.collections().unwrap().first().map_or(0, |c| c.records),
+            round * 50
+        );
         for i in 0..50 {
             q(&db, &format!("add item with n {i}"));
         }
@@ -46,7 +53,12 @@ fn any_cut_in_the_log_recovers_a_whole_number_of_commits() {
     cuts.extend(ends.iter().flat_map(|e| [e - 1, *e, (e + 1).min(full)]));
     for cut in cuts {
         let copy = snapshot(dir.path());
-        std::fs::OpenOptions::new().write(true).open(copy.path().join("wal.log")).unwrap().set_len(cut).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(copy.path().join("wal.log"))
+            .unwrap()
+            .set_len(cut)
+            .unwrap();
         let db = open(&copy);
         let expected = ends.iter().filter(|e| **e <= cut).count() as u64;
         let found = db.collections().unwrap().first().map_or(0, |c| c.records);
@@ -114,17 +126,32 @@ fn damage_is_reported_not_hidden() {
 /// Not a test by itself: the process that `a_killed_process_loses_no_confirmed_write` kills.
 #[test]
 fn child_writer() {
-    let Ok(dir) = std::env::var("EASYDB_CRASH_DIR") else { return };
+    let Ok(dir) = std::env::var("EASYDB_CRASH_DIR") else {
+        return;
+    };
     // Small checkpoints, so kills also land in the middle of them.
-    let db = Database::open_with(&dir, Options { checkpoint_pages: 20, ..Options::default() }).unwrap();
+    let db = Database::open_with(
+        &dir,
+        Options {
+            checkpoint_pages: 20,
+            ..Options::default()
+        },
+    )
+    .unwrap();
     let start = db.collections().unwrap().first().map_or(0, |c| c.records);
     let mut out = std::io::stderr();
+    #[allow(clippy::infinite_iter, clippy::for_unbounded_range)]
     for i in start.. {
         // Two records per commit: both or neither must survive.
         db.transaction(|t| {
             for half in ["a", "b"] {
-                let r = Value::from_json(&json!({"id": format!("{i:06}{half}"), "pad": "x".repeat(300)}))?;
-                t.execute_creating(&Statement::Add { collection: "logs".into(), records: vec![r] })?;
+                let r = Value::from_json(
+                    &json!({"id": format!("{i:06}{half}"), "pad": "x".repeat(300)}),
+                )?;
+                t.execute_creating(&Statement::Add {
+                    collection: "logs".into(),
+                    records: vec![r],
+                })?;
             }
             Ok(())
         })
@@ -150,11 +177,19 @@ fn a_killed_process_loses_no_confirmed_write() {
         let lines = BufReader::new(child.stderr.take().unwrap()).lines();
         let mut lines = lines.map_while(|l| l.ok());
         let stop_after = 5 + round as usize * 7 % 40;
-        let mut mine: Vec<String> = lines.by_ref().filter_map(|l| l.strip_prefix("saved ").map(Into::into)).take(stop_after).collect();
+        let mut mine: Vec<String> = lines
+            .by_ref()
+            .filter_map(|l| l.strip_prefix("saved ").map(Into::into))
+            .take(stop_after)
+            .collect();
         std::thread::sleep(std::time::Duration::from_micros(round * 700));
         child.kill().unwrap(); // SIGKILL: no cleanup code runs
         child.wait().unwrap();
-        mine.extend(lines.filter_map(|l| l.strip_prefix("saved ").filter(|s| s.len() == 6).map(Into::into)));
+        mine.extend(lines.filter_map(|l| {
+            l.strip_prefix("saved ")
+                .filter(|s| s.len() == 6)
+                .map(Into::into)
+        }));
         assert!(mine.len() >= stop_after, "the child stopped early");
         confirmed.extend(mine);
 
@@ -162,9 +197,17 @@ fn a_killed_process_loses_no_confirmed_write() {
         db.check().unwrap();
         for id in &confirmed {
             for half in ["a", "b"] {
-                assert_eq!(q(&db, &format!("count logs where id is \"{id}{half}\"")), json!(1), "lost {id}{half}");
+                assert_eq!(
+                    q(&db, &format!("count logs where id is \"{id}{half}\"")),
+                    json!(1),
+                    "lost {id}{half}"
+                );
             }
         }
-        assert_eq!(db.collection("logs").unwrap().records % 2, 0, "half of a commit survived");
+        assert_eq!(
+            db.collection("logs").unwrap().records % 2,
+            0,
+            "half of a commit survived"
+        );
     }
 }

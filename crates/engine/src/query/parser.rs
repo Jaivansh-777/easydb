@@ -10,19 +10,36 @@ use std::collections::{BTreeMap, BTreeSet};
 pub type Params = BTreeMap<String, Value>;
 pub const MAX_QUERY_CHARS: usize = 20_000;
 
-const VERBS: [&str; 13] =
-    ["show", "get", "find", "list", "fetch", "count", "how", "add", "insert", "create", "update", "delete", "remove"];
-const CLAUSES: [&str; 9] = ["where", "sorted", "sort", "ordered", "order", "limit", "offset", "skip", "first"];
+const VERBS: [&str; 13] = [
+    "show", "get", "find", "list", "fetch", "count", "how", "add", "insert", "create", "update",
+    "delete", "remove",
+];
+const CLAUSES: [&str; 9] = [
+    "where", "sorted", "sort", "ordered", "order", "limit", "offset", "skip", "first",
+];
 
 /// Parses one query. Values for `:name` placeholders come from `params` and are never re-parsed.
 pub fn parse(src: &str, params: &Params) -> Result<Statement> {
     if src.chars().count() > MAX_QUERY_CHARS {
-        return Err(fail(0, 0, format!("The query is longer than {MAX_QUERY_CHARS} characters")));
+        return Err(fail(
+            0,
+            0,
+            format!("The query is longer than {MAX_QUERY_CHARS} characters"),
+        ));
     }
-    let mut p = Parser { t: lex(src)?, i: 0, params, used: BTreeSet::new() };
+    let mut p = Parser {
+        t: lex(src)?,
+        i: 0,
+        params,
+        used: BTreeSet::new(),
+    };
     let s = p.statement()?;
     if let Some(extra) = params.keys().find(|k| !p.used.contains(*k)) {
-        return Err(fail(0, 0, format!("The value '{extra}' was sent but :{extra} is not in the query")));
+        return Err(fail(
+            0,
+            0,
+            format!("The value '{extra}' was sent but :{extra} is not in the query"),
+        ));
     }
     Ok(s)
 }
@@ -87,7 +104,7 @@ impl Parser<'_> {
     }
 
     fn statement(&mut self) -> Result<Statement> {
-        if self.eat(&["please"]) {}
+        self.eat(&["please"]);
         let s = if self.eat(&["show", "get", "find", "list", "fetch"]) {
             self.get()?
         } else if self.eat(&["count"]) || self.eat_all(&["how", "many"]) {
@@ -109,7 +126,9 @@ impl Parser<'_> {
                 _ => self.fail(format!("A query cannot start with {}", self.found())),
             };
             return Err(match self.peek() {
-                Tok::Word(w) if w.eq_ignore_ascii_case("select") => e.hint("EasyQuery is not SQL. Try: show all customers"),
+                Tok::Word(w) if w.eq_ignore_ascii_case("select") => {
+                    e.hint("EasyQuery is not SQL. Try: show all customers")
+                }
                 Tok::Word(w) => match closest(w, VERBS.into_iter()) {
                     Some(v) => e.hint(format!("Did you mean '{v}'?")),
                     None => e.hint("Start with show, count, add, update or delete"),
@@ -120,10 +139,14 @@ impl Parser<'_> {
         if *self.peek() != Tok::End {
             let e = self.fail(format!("Did not expect {} here", self.found()));
             return Err(match self.peek() {
-                Tok::Word(w) if w.eq_ignore_ascii_case("with") => e.hint("Use 'where' to filter, for example: where city is \"Sirsa\""),
+                Tok::Word(w) if w.eq_ignore_ascii_case("with") => {
+                    e.hint("Use 'where' to filter, for example: where city is \"Sirsa\"")
+                }
                 Tok::Word(w) => match closest(w, CLAUSES.into_iter()) {
                     Some(c) => e.hint(format!("Did you mean '{c}'?")),
-                    None => e.hint("After the collection you can write where, sorted by, limit or offset"),
+                    None => e.hint(
+                        "After the collection you can write where, sorted by, limit or offset",
+                    ),
                 },
                 _ => e,
             });
@@ -133,12 +156,14 @@ impl Parser<'_> {
 
     /// `order` is a common collection name, so clause words only count when used as clauses.
     fn clause_at(&self, i: usize) -> bool {
-        let word = |i: usize, words: &[&str]| {
-            matches!(self.t.get(i).map(|t| &t.tok), Some(Tok::Word(w)) if words.iter().any(|x| w.eq_ignore_ascii_case(x)))
-        };
+        let word = |i: usize, words: &[&str]| matches!(self.t.get(i).map(|t| &t.tok), Some(Tok::Word(w)) if words.iter().any(|x| w.eq_ignore_ascii_case(x)));
         word(i, &["where"])
             || (word(i, &["sort", "sorted", "order", "ordered"]) && word(i + 1, &["by"]))
-            || (word(i, &["limit", "offset", "skip"]) && matches!(self.t.get(i + 1).map(|t| &t.tok), Some(Tok::Number(_) | Tok::Param(_))))
+            || (word(i, &["limit", "offset", "skip"])
+                && matches!(
+                    self.t.get(i + 1).map(|t| &t.tok),
+                    Some(Tok::Number(_) | Tok::Param(_))
+                ))
     }
 
     fn collection(&mut self) -> Result<String> {
@@ -151,8 +176,15 @@ impl Parser<'_> {
                 self.next();
                 Ok(w)
             }
-            Tok::Text(s) => Err(self.fail("A collection name does not need quotes").hint(format!("Write {s} without quotes"))),
-            _ => Err(self.fail(format!("Expected a collection name but found {}", self.found())).hint("For example: show all customers")),
+            Tok::Text(s) => Err(self
+                .fail("A collection name does not need quotes")
+                .hint(format!("Write {s} without quotes"))),
+            _ => Err(self
+                .fail(format!(
+                    "Expected a collection name but found {}",
+                    self.found()
+                ))
+                .hint("For example: show all customers")),
         }
     }
 
@@ -165,7 +197,12 @@ impl Parser<'_> {
                 self.i = at;
                 v
             }
-            _ => return Err(self.fail(format!("Expected a number after '{what}' but found {}", self.found()))),
+            _ => {
+                return Err(self.fail(format!(
+                    "Expected a number after '{what}' but found {}",
+                    self.found()
+                )));
+            }
         };
         match v {
             Value::Number(n) if n >= 0.0 && n.fract() == 0.0 && n <= 1e9 => {
@@ -193,7 +230,10 @@ impl Parser<'_> {
                 p.next();
                 Ok(Some(1))
             }
-            Some(Tok::Word(w)) if !["from", "of", "and"].contains(&w.to_lowercase().as_str()) && !p.clause_at(p.i + 1) => {
+            Some(Tok::Word(w))
+                if !["from", "of", "and"].contains(&w.to_lowercase().as_str())
+                    && !p.clause_at(p.i + 1) =>
+            {
                 p.next();
                 Ok(Some(1))
             }
@@ -205,7 +245,10 @@ impl Parser<'_> {
             && let Some(n) = how_many(self, "last")?
         {
             q.limit = Some(n);
-            q.sort = vec![SortKey { path: vec!["id".into()], descending: true }];
+            q.sort = vec![SortKey {
+                path: vec!["id".into()],
+                descending: true,
+            }];
         }
         // `show name and city from customers` picks fields. Without `from` this was a collection.
         let start = self.i;
@@ -234,7 +277,9 @@ impl Parser<'_> {
             };
             if self.is(&["where"]) {
                 if q.filter.is_some() {
-                    return Err(self.fail("'where' appears twice").hint("Join conditions with and / or"));
+                    return Err(self
+                        .fail("'where' appears twice")
+                        .hint("Join conditions with and / or"));
                 }
                 q.filter = self.filter()?;
             } else if self.eat(&["sorted", "sort", "ordered", "order"]) {
@@ -243,7 +288,9 @@ impl Parser<'_> {
                 }
                 had_sort = true;
                 if !self.eat(&["by"]) {
-                    return Err(self.fail(format!("Expected 'by' but found {}", self.found())).hint("For example: sorted by name"));
+                    return Err(self
+                        .fail(format!("Expected 'by' but found {}", self.found()))
+                        .hint("For example: sorted by name"));
                 }
                 loop {
                     let path = self.path()?;
@@ -252,7 +299,8 @@ impl Parser<'_> {
                         self.eat(&["ascending", "asc"]);
                     }
                     q.sort.push(SortKey { path, descending });
-                    if !(self.eat_sym(",") || self.eat_all(&["then", "by"]) || self.eat(&["then"])) {
+                    if !(self.eat_sym(",") || self.eat_all(&["then", "by"]) || self.eat(&["then"]))
+                    {
                         break;
                     }
                 }
@@ -280,18 +328,26 @@ impl Parser<'_> {
         let collection = self.collection()?;
         if matches!(self.peek(), Tok::Sym("{")) {
             let record = self.value(0)?;
-            return Ok(Statement::Add { collection, records: vec![record] });
+            return Ok(Statement::Add {
+                collection,
+                records: vec![record],
+            });
         }
         if !self.eat(&["with"]) {
             return Err(self
                 .fail(format!("Expected 'with' but found {}", self.found()))
-                .hint(format!("For example: add {collection} with name \"Rahul\" and city \"Sirsa\"")));
+                .hint(format!(
+                    "For example: add {collection} with name \"Rahul\" and city \"Sirsa\""
+                )));
         }
         let mut record = Value::Object(vec![]);
         for (path, value) in self.assignments()? {
             record.set_path(&path, value)?;
         }
-        Ok(Statement::Add { collection, records: vec![record] })
+        Ok(Statement::Add {
+            collection,
+            records: vec![record],
+        })
     }
 
     fn assignments(&mut self) -> Result<Vec<(Path, Value)>> {
@@ -303,9 +359,8 @@ impl Parser<'_> {
                 self.i = at;
                 return Err(self.fail(format!("'{}' is given twice", path.join("."))));
             }
-            if !(self.eat_sym("=") || self.eat_sym(":") || self.eat(&["to", "is", "as"])) {
-                // `name "Rahul"` needs no joining word.
-            }
+            // `name "Rahul"` needs no joining word.
+            let _ = self.eat_sym("=") || self.eat_sym(":") || self.eat(&["to", "is", "as"]);
             out.push((path, self.value(0)?));
             if self.eat_sym(",") {
                 self.eat(&["and"]);
@@ -324,17 +379,30 @@ impl Parser<'_> {
         if !self.eat(&["set"]) {
             return Err(self
                 .fail(format!("Expected 'set' but found {}", self.found()))
-                .hint(format!("For example: update {collection} where id is \"123\" set status to \"active\"")));
+                .hint(format!(
+                    "For example: update {collection} where id is \"123\" set status to \"active\""
+                )));
         }
         let set = self.assignments()?;
         if filter.is_none() {
             filter = self.filter()?;
         }
         if filter.is_none() && !all {
-            return Err(fail(0, 0, format!("This would change every record in {collection}"))
-                .hint(format!("Add a 'where', or write 'update all {collection} set ...' if you mean it")));
+            return Err(fail(
+                0,
+                0,
+                format!("This would change every record in {collection}"),
+            )
+            .hint(format!(
+                "Add a 'where', or write 'update all {collection} set ...' if you mean it"
+            )));
         }
-        Ok(Statement::Update { collection, filter, set, unset: vec![] })
+        Ok(Statement::Update {
+            collection,
+            filter,
+            set,
+            unset: vec![],
+        })
     }
 
     fn delete(&mut self) -> Result<Statement> {
@@ -343,14 +411,24 @@ impl Parser<'_> {
         let collection = self.collection()?;
         let filter = self.filter()?;
         if filter.is_none() && !all && *self.peek() == Tok::End {
-            return Err(fail(0, 0, format!("This would delete every record in {collection}"))
-                .hint(format!("Add a 'where', or write 'delete all {collection}' if you mean it")));
+            return Err(fail(
+                0,
+                0,
+                format!("This would delete every record in {collection}"),
+            )
+            .hint(format!(
+                "Add a 'where', or write 'delete all {collection}' if you mean it"
+            )));
         }
         Ok(Statement::Delete { collection, filter })
     }
 
     fn filter(&mut self) -> Result<Option<Expr>> {
-        if self.eat(&["where"]) { self.or(0).map(Some) } else { Ok(None) }
+        if self.eat(&["where"]) {
+            self.or(0).map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     fn or(&mut self, depth: usize) -> Result<Expr> {
@@ -361,7 +439,11 @@ impl Parser<'_> {
         while self.eat(&["or"]) {
             parts.push(self.and(depth)?);
         }
-        Ok(if parts.len() == 1 { parts.pop().unwrap() } else { Expr::Or(parts) })
+        Ok(if parts.len() == 1 {
+            parts.pop().unwrap()
+        } else {
+            Expr::Or(parts)
+        })
     }
 
     fn and(&mut self, depth: usize) -> Result<Expr> {
@@ -369,7 +451,11 @@ impl Parser<'_> {
         while self.eat(&["and"]) {
             parts.push(self.condition(depth)?);
         }
-        Ok(if parts.len() == 1 { parts.pop().unwrap() } else { Expr::And(parts) })
+        Ok(if parts.len() == 1 {
+            parts.pop().unwrap()
+        } else {
+            Expr::And(parts)
+        })
     }
 
     fn condition(&mut self, depth: usize) -> Result<Expr> {
@@ -392,48 +478,91 @@ impl Parser<'_> {
 
     fn comparison(&mut self, path: Path) -> Result<Expr> {
         use CompareOp::*;
-        for (sym, op) in [("=", Is), ("==", Is), ("!=", IsNot), ("<>", IsNot), (">=", AtLeast), ("<=", AtMost), (">", Greater), ("<", Less)] {
+        for (sym, op) in [
+            ("=", Is),
+            ("==", Is),
+            ("!=", IsNot),
+            ("<>", IsNot),
+            (">=", AtLeast),
+            ("<=", AtMost),
+            (">", Greater),
+            ("<", Less),
+        ] {
             if self.eat_sym(sym) {
-                return Ok(Expr::Compare { path, op, value: self.value(0)? });
+                return Ok(Expr::Compare {
+                    path,
+                    op,
+                    value: self.value(0)?,
+                });
             }
         }
         if self.eat(&["exists"]) {
-            return Ok(Expr::Compare { path, op: IsNot, value: Value::Null });
+            return Ok(Expr::Compare {
+                path,
+                op: IsNot,
+                value: Value::Null,
+            });
         }
         let not = self.eat_all(&["does", "not"]) || self.eat(&["doesnt"]);
         for (words, op) in [
-            (&["contains", "contain", "includes", "include"][..], Contains),
+            (
+                &["contains", "contain", "includes", "include"][..],
+                Contains,
+            ),
             (&["starts", "start", "begins", "begin"], StartsWith),
             (&["ends", "end"], EndsWith),
             (&["equals", "equal"], Is),
         ] {
             if self.eat(words) {
                 self.eat(&["with", "to"]);
-                let e = Expr::Compare { path, op, value: self.value(0)? };
+                let e = Expr::Compare {
+                    path,
+                    op,
+                    value: self.value(0)?,
+                };
                 return Ok(if not { Expr::Not(Box::new(e)) } else { e });
             }
         }
         if not {
             if self.eat(&["exist"]) {
-                return Ok(Expr::Compare { path, op: Is, value: Value::Null });
+                return Ok(Expr::Compare {
+                    path,
+                    op: Is,
+                    value: Value::Null,
+                });
             }
-            return Err(self.fail(format!("Expected contain, start with, end with or equal but found {}", self.found())));
+            return Err(self.fail(format!(
+                "Expected contain, start with, end with or equal but found {}",
+                self.found()
+            )));
         }
 
         let had_is = self.eat(&["is", "are", "was"]);
         let not = had_is && self.eat(&["not"]);
         let wrap = |e: Expr| if not { Expr::Not(Box::new(e)) } else { e };
-        let cmp = |path: &Path, op, value| Expr::Compare { path: path.clone(), op, value };
+        let cmp = |path: &Path, op, value| Expr::Compare {
+            path: path.clone(),
+            op,
+            value,
+        };
 
         for (words, strict, loose) in [
-            (&["greater", "more", "bigger", "higher", "larger"][..], Greater, AtLeast),
+            (
+                &["greater", "more", "bigger", "higher", "larger"][..],
+                Greater,
+                AtLeast,
+            ),
             (&["less", "fewer", "smaller", "lower"], Less, AtMost),
         ] {
             if self.eat(words) {
                 if !self.eat(&["than"]) {
                     return Err(self.fail(format!("Expected 'than' but found {}", self.found())));
                 }
-                let op = if self.eat_all(&["or", "equal", "to"]) { loose } else { strict };
+                let op = if self.eat_all(&["or", "equal", "to"]) {
+                    loose
+                } else {
+                    strict
+                };
                 return Ok(wrap(cmp(&path, op, self.value(0)?)));
             }
         }
@@ -454,21 +583,41 @@ impl Parser<'_> {
         if self.eat(&["between"]) {
             let low = self.value(0)?;
             if !self.eat(&["and"]) {
-                return Err(self.fail(format!("Expected 'and' but found {}", self.found())).hint("For example: age is between 18 and 30"));
+                return Err(self
+                    .fail(format!("Expected 'and' but found {}", self.found()))
+                    .hint("For example: age is between 18 and 30"));
             }
             let high = self.value(0)?;
-            return Ok(wrap(Expr::And(vec![cmp(&path, AtLeast, low), cmp(&path, AtMost, high)])));
+            return Ok(wrap(Expr::And(vec![
+                cmp(&path, AtLeast, low),
+                cmp(&path, AtMost, high),
+            ])));
         }
         if self.eat_all(&["one", "of"]) || self.eat(&["in"]) {
             return Ok(wrap(cmp(&path, OneOf, self.options()?)));
         }
         if !had_is {
-            let e = self.fail(format!("Expected a comparison after '{}' but found {}", path.join("."), self.found()));
+            let e = self.fail(format!(
+                "Expected a comparison after '{}' but found {}",
+                path.join("."),
+                self.found()
+            ));
             return Err(match self.peek() {
-                Tok::Word(w) if w.eq_ignore_ascii_case("like") => e.hint("Use contains, starts with or ends with"),
-                Tok::Word(w) => match closest(w, ["contains", "starts", "ends", "equals", "between", "greater", "above", "below"].into_iter()) {
+                Tok::Word(w) if w.eq_ignore_ascii_case("like") => {
+                    e.hint("Use contains, starts with or ends with")
+                }
+                Tok::Word(w) => match closest(
+                    w,
+                    [
+                        "contains", "starts", "ends", "equals", "between", "greater", "above",
+                        "below",
+                    ]
+                    .into_iter(),
+                ) {
                     Some(c) => e.hint(format!("Did you mean '{c}'?")),
-                    None => e.hint("For example: is \"Sirsa\", is greater than 18, contains \"ra\""),
+                    None => {
+                        e.hint("For example: is \"Sirsa\", is greater than 18, contains \"ra\"")
+                    }
                 },
                 _ => e.hint("For example: is \"Sirsa\", is greater than 18, contains \"ra\""),
             });
@@ -489,7 +638,9 @@ impl Parser<'_> {
             let v = self.value(0)?;
             if !matches!(v, Value::Array(_)) {
                 self.i = at;
-                return Err(self.fail("Expected a list of values").hint("For example: city is one of (\"Sirsa\", \"Hisar\")"));
+                return Err(self
+                    .fail("Expected a list of values")
+                    .hint("For example: city is one of (\"Sirsa\", \"Hisar\")"));
             }
             return Ok(v);
         }
@@ -509,9 +660,15 @@ impl Parser<'_> {
             match self.peek().clone() {
                 Tok::Word(w) | Tok::Name(w) => out.push(w),
                 Tok::Text(s) => {
-                    return Err(self.fail(format!("Expected a field name but found \"{s}\"")).hint(format!("Write field names without quotes: {s}")));
+                    return Err(self
+                        .fail(format!("Expected a field name but found \"{s}\""))
+                        .hint(format!("Write field names without quotes: {s}")));
                 }
-                _ => return Err(self.fail(format!("Expected a field name but found {}", self.found()))),
+                _ => {
+                    return Err(
+                        self.fail(format!("Expected a field name but found {}", self.found()))
+                    );
+                }
             }
             self.next();
             if out.len() > MAX_DEPTH {
@@ -545,7 +702,9 @@ impl Parser<'_> {
                 let mut items = vec![];
                 while !self.eat_sym("]") {
                     if !items.is_empty() && !self.eat_sym(",") {
-                        return Err(self.fail(format!("Expected ',' or ']' but found {}", self.found())));
+                        return Err(
+                            self.fail(format!("Expected ',' or ']' but found {}", self.found()))
+                        );
                     }
                     items.push(self.value(depth + 1)?);
                 }
@@ -556,14 +715,19 @@ impl Parser<'_> {
                 let mut first = true;
                 while !self.eat_sym("}") {
                     if !first && !self.eat_sym(",") {
-                        return Err(self.fail(format!("Expected ',' or '}}' but found {}", self.found())));
+                        return Err(
+                            self.fail(format!("Expected ',' or '}}' but found {}", self.found()))
+                        );
                     }
                     first = false;
                     let key = match self.next() {
                         Tok::Word(k) | Tok::Name(k) | Tok::Text(k) => k,
                         _ => {
                             self.i -= 1;
-                            return Err(self.fail(format!("Expected a field name but found {}", self.found())));
+                            return Err(self.fail(format!(
+                                "Expected a field name but found {}",
+                                self.found()
+                            )));
                         }
                     };
                     crate::value::check_field_name(&key)?;
@@ -582,7 +746,9 @@ impl Parser<'_> {
                 "false" => Value::Bool(false),
                 "null" | "nothing" => Value::Null,
                 "date" if matches!(self.peek(), Tok::Text(_)) => {
-                    let Tok::Text(s) = self.peek().clone() else { unreachable!() };
+                    let Tok::Text(s) = self.peek().clone() else {
+                        unreachable!()
+                    };
                     let d = parse_date(&s).ok_or_else(|| {
                         let mut e = self.fail("");
                         let b = bad_date(&s);
@@ -595,12 +761,15 @@ impl Parser<'_> {
                 }
                 _ => {
                     self.i = at;
-                    return Err(self.fail(format!("Expected a value but found '{w}'")).hint(format!("Put text in quotes: \"{w}\"")));
+                    return Err(self
+                        .fail(format!("Expected a value but found '{w}'"))
+                        .hint(format!("Put text in quotes: \"{w}\"")));
                 }
             },
             _ => {
                 self.i = at;
-                return Err(self.fail(format!("Expected a value but found {}", self.found()))
+                return Err(self
+                    .fail(format!("Expected a value but found {}", self.found()))
                     .hint("Values look like \"text\", 42, true, null or date \"2026-01-31\""));
             }
         };

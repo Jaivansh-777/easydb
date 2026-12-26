@@ -185,6 +185,10 @@ class Collection {
   limit(n) {
     return this.#query().limit(n);
   }
+  /** The first records, up to the server's maximum (1000 unless changed). */
+  get() {
+    return this.#query().get();
+  }
   /** Every record, however many there are. Use `limit` or `page` for large collections. */
   all() {
     return this.#query().all();

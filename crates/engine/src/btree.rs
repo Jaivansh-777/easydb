@@ -54,13 +54,19 @@ impl ValueRef<'_> {
 
 enum Node {
     Leaf(Vec<(Vec<u8>, Payload)>),
-    Internal { first: PageId, cells: Vec<(Vec<u8>, PageId)> },
+    Internal {
+        first: PageId,
+        cells: Vec<(Vec<u8>, PageId)>,
+    },
 }
 
 fn typed(p: &impl Pages, id: PageId, kind: u8) -> Result<Page> {
     let page = p.page(id)?;
     if page[4] != kind {
-        return Err(Error::corrupt(format!("Page {id} has type {} but {kind} was expected", page[4])));
+        return Err(Error::corrupt(format!(
+            "Page {id} has type {} but {kind} was expected",
+            page[4]
+        )));
     }
     Ok(page)
 }
@@ -92,11 +98,18 @@ fn value_at(page: &PageBuf, i: usize) -> ValueRef<'_> {
     if page[at + 6] == 0 {
         ValueRef::Inline(&page[start..start + len as usize])
     } else {
-        ValueRef::Overflow { len, first: get_u32(page, start) }
+        ValueRef::Overflow {
+            len,
+            first: get_u32(page, start),
+        }
     }
 }
 fn child_at(page: &PageBuf, i: usize) -> PageId {
-    if i == 0 { get_u32(page, 8) } else { get_u32(page, cell_at(page, i - 1) + 2) }
+    if i == 0 {
+        get_u32(page, 8)
+    } else {
+        get_u32(page, cell_at(page, i - 1) + 2)
+    }
 }
 /// Number of cells whose key is `< key`, or `<= key` when `inclusive`.
 fn rank(page: &PageBuf, key: &[u8], inclusive: bool) -> usize {
@@ -104,16 +117,21 @@ fn rank(page: &PageBuf, key: &[u8], inclusive: bool) -> usize {
     while lo < hi {
         let mid = (lo + hi) / 2;
         let k = key_at(page, mid);
-        if k < key || (inclusive && k == key) { lo = mid + 1 } else { hi = mid }
+        if k < key || (inclusive && k == key) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
     }
     lo
 }
 
 fn leaf_cell_size(k: &[u8], v: &Payload) -> usize {
-    9 + k.len() + match v {
-        Payload::Inline(b) => b.len(),
-        Payload::Overflow { .. } => 4,
-    }
+    9 + k.len()
+        + match v {
+            Payload::Inline(b) => b.len(),
+            Payload::Overflow { .. } => 4,
+        }
 }
 
 impl Node {
@@ -135,7 +153,9 @@ impl Node {
         } else {
             Node::Internal {
                 first: child_at(&page, 0),
-                cells: (0..n).map(|i| (key_at(&page, i).to_vec(), child_at(&page, i + 1))).collect(),
+                cells: (0..n)
+                    .map(|i| (key_at(&page, i).to_vec(), child_at(&page, i + 1)))
+                    .collect(),
             }
         })
     }
@@ -207,7 +227,11 @@ pub fn get(p: &impl Pages, root: PageId, key: &[u8]) -> Result<Option<Vec<u8>>> 
             continue;
         }
         let i = rank(&page, key, false);
-        return if i < count(&page) && key_at(&page, i) == key { value_at(&page, i).load(p).map(Some) } else { Ok(None) };
+        return if i < count(&page) && key_at(&page, i) == key {
+            value_at(&page, i).load(p).map(Some)
+        } else {
+            Ok(None)
+        };
     }
     Err(Error::corrupt("A tree is too deep"))
 }
@@ -227,7 +251,10 @@ fn store_value(p: &mut impl PagesMut, value: &[u8]) -> Result<Payload> {
         p.put(id, b);
         next = id;
     }
-    Ok(Payload::Overflow { len: value.len() as u32, first: next })
+    Ok(Payload::Overflow {
+        len: value.len() as u32,
+        first: next,
+    })
 }
 
 fn free_value(p: &mut impl PagesMut, v: &Payload) -> Result<()> {
@@ -257,46 +284,72 @@ fn split_point(sizes: &[usize]) -> usize {
 /// Inserts or replaces.
 pub fn put(p: &mut impl PagesMut, root: PageId, key: &[u8], value: &[u8]) -> Result<()> {
     if key.len() > MAX_KEY {
-        return Err(Error::new(ErrorCode::TooLarge, format!("A key is {} bytes; the limit is {MAX_KEY}", key.len())));
+        return Err(Error::new(
+            ErrorCode::TooLarge,
+            format!("A key is {} bytes; the limit is {MAX_KEY}", key.len()),
+        ));
     }
     let payload = store_value(p, value)?;
     if let Some((sep, right)) = put_rec(p, root, key, payload, 0)? {
         let left = p.alloc()?;
         let copy = *p.page(root)?;
         p.put(left, copy);
-        Node::Internal { first: left, cells: vec![(sep, right)] }.write(p, root);
+        Node::Internal {
+            first: left,
+            cells: vec![(sep, right)],
+        }
+        .write(p, root);
     }
     Ok(())
 }
 
 type Split = Option<(Vec<u8>, PageId)>;
 
-fn put_rec(p: &mut impl PagesMut, id: PageId, key: &[u8], value: Payload, depth: usize) -> Result<Split> {
+fn put_rec(
+    p: &mut impl PagesMut,
+    id: PageId,
+    key: &[u8],
+    value: Payload,
+    depth: usize,
+) -> Result<Split> {
     if depth > MAX_HEIGHT {
         return Err(Error::corrupt("A tree is too deep"));
     }
     let page = tree_page(p, id)?;
     if page[4] == T_INTERNAL {
         let i = rank(&page, key, true);
-        let Some((sep, right)) = put_rec(p, child_at(&page, i), key, value, depth + 1)? else { return Ok(None) };
+        let Some((sep, right)) = put_rec(p, child_at(&page, i), key, value, depth + 1)? else {
+            return Ok(None);
+        };
         let mut node = Node::read(p, id)?;
-        let Node::Internal { cells, .. } = &mut node else { unreachable!() };
+        let Node::Internal { cells, .. } = &mut node else {
+            unreachable!()
+        };
         cells.insert(i, (sep, right));
         if node.size() <= CAPACITY {
             node.write(p, id);
             return Ok(None);
         }
-        let Node::Internal { first, mut cells } = node else { unreachable!() };
-        let mid = split_point(&cells.iter().map(|(k, _)| 8 + k.len()).collect::<Vec<_>>()).min(cells.len() - 2);
+        let Node::Internal { first, mut cells } = node else {
+            unreachable!()
+        };
+        let mid = split_point(&cells.iter().map(|(k, _)| 8 + k.len()).collect::<Vec<_>>())
+            .min(cells.len() - 2);
         let right_cells = cells.split_off(mid + 1);
         let (up, right_first) = cells.pop().unwrap();
         let right = p.alloc()?;
         Node::Internal { first, cells }.write(p, id);
-        Node::Internal { first: right_first, cells: right_cells }.write(p, right);
+        Node::Internal {
+            first: right_first,
+            cells: right_cells,
+        }
+        .write(p, right);
         return Ok(Some((up, right)));
     }
 
-    let Node::Leaf(mut items) = Node::read(p, id)? else { unreachable!() };
+    let Node::Leaf(mut items) = Node::read(p, id)? else {
+        unreachable!()
+    };
     let i = rank(&page, key, false);
     if items.get(i).is_some_and(|(k, _)| k == key) {
         let old = std::mem::replace(&mut items[i].1, value);
@@ -310,7 +363,11 @@ fn put_rec(p: &mut impl PagesMut, id: PageId, key: &[u8], value: Payload, depth:
         return Ok(None);
     }
     // Growing at the right edge is the normal case for new ids, so keep the left page full.
-    let at = if i == items.len() - 1 { i } else { split_point(&sizes) };
+    let at = if i == items.len() - 1 {
+        i
+    } else {
+        split_point(&sizes)
+    };
     let right_items = items.split_off(at);
     let sep = right_items[0].0.clone();
     let right = p.alloc()?;
@@ -344,7 +401,9 @@ fn remove_rec(p: &mut impl PagesMut, id: PageId, key: &[u8], depth: usize) -> Re
         if i >= count(&page) || key_at(&page, i) != key {
             return Ok(false);
         }
-        let Node::Leaf(mut items) = Node::read(p, id)? else { unreachable!() };
+        let Node::Leaf(mut items) = Node::read(p, id)? else {
+            unreachable!()
+        };
         let (_, old) = items.remove(i);
         free_value(p, &old)?;
         Node::Leaf(items).write(p, id);
@@ -367,7 +426,13 @@ fn remove_rec(p: &mut impl PagesMut, id: PageId, key: &[u8], depth: usize) -> Re
             a.extend(b);
             Node::Leaf(a)
         }
-        (Node::Internal { first, cells: mut a }, Node::Internal { first: f, cells: b }) => {
+        (
+            Node::Internal {
+                first,
+                cells: mut a,
+            },
+            Node::Internal { first: f, cells: b },
+        ) => {
             a.push((sep, f));
             a.extend(b);
             Node::Internal { first, cells: a }
@@ -377,12 +442,17 @@ fn remove_rec(p: &mut impl PagesMut, id: PageId, key: &[u8], depth: usize) -> Re
     if merged.size() <= CAPACITY {
         merged.write(p, left_id);
         p.free(right_id)?;
-        let Node::Internal { first, mut cells } = Node::read(p, id)? else { unreachable!() };
+        let Node::Internal { first, mut cells } = Node::read(p, id)? else {
+            unreachable!()
+        };
         cells.remove(l);
         Node::Internal { first, cells }.write(p, id);
     }
     Ok(true)
 }
+
+/// Called with each key and value. Breaking stops the scan.
+pub type Visit<'a> = &'a mut dyn FnMut(&[u8], ValueRef<'_>) -> Result<ControlFlow<()>>;
 
 /// Visits keys in order until `f` breaks. Returns true if it was stopped early.
 pub fn scan<P: Pages>(
@@ -391,7 +461,7 @@ pub fn scan<P: Pages>(
     lo: Bound<&[u8]>,
     hi: Bound<&[u8]>,
     reverse: bool,
-    f: &mut dyn FnMut(&[u8], ValueRef<'_>) -> Result<ControlFlow<()>>,
+    f: Visit<'_>,
 ) -> Result<bool> {
     scan_rec(p, root, lo, hi, reverse, f, 0).map(|c| c.is_break())
 }
@@ -402,7 +472,7 @@ fn scan_rec<P: Pages>(
     lo: Bound<&[u8]>,
     hi: Bound<&[u8]>,
     reverse: bool,
-    f: &mut dyn FnMut(&[u8], ValueRef<'_>) -> Result<ControlFlow<()>>,
+    f: Visit<'_>,
     depth: usize,
 ) -> Result<ControlFlow<()>> {
     if depth > MAX_HEIGHT {
@@ -434,7 +504,11 @@ fn scan_rec<P: Pages>(
         (from, to)
     };
     for step in from..to.max(from) {
-        let i = if reverse { to - 1 - (step - from) } else { step };
+        let i = if reverse {
+            to - 1 - (step - from)
+        } else {
+            step
+        };
         let flow = if leaf {
             f(key_at(&page, i), value_at(&page, i))?
         } else {
@@ -481,7 +555,11 @@ fn check_rec(
     seen: &mut HashSet<PageId>,
 ) -> Result<u64> {
     let claim = |seen: &mut HashSet<PageId>, id| {
-        if seen.insert(id) { Ok(()) } else { Err(Error::corrupt(format!("Page {id} is used twice"))) }
+        if seen.insert(id) {
+            Ok(())
+        } else {
+            Err(Error::corrupt(format!("Page {id} is used twice")))
+        }
     };
     claim(seen, id)?;
     let in_order = |keys: &[&[u8]]| {
@@ -516,7 +594,11 @@ fn check_rec(
             let mut total = 0;
             let children = std::iter::once(first).chain(cells.iter().map(|c| c.1));
             for (i, child) in children.enumerate() {
-                let l = if i == 0 { lo } else { Some(&cells[i - 1].0[..]) };
+                let l = if i == 0 {
+                    lo
+                } else {
+                    Some(&cells[i - 1].0[..])
+                };
                 let h = cells.get(i).map(|c| &c.0[..]).or(hi);
                 total += check_rec(p, child, l, h, depth + 1, leaf_depth, seen)?;
             }

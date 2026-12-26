@@ -27,7 +27,13 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cache_bytes: 64 << 20, max_rows: 1000, query_timeout: Some(Duration::from_secs(10)), sync: true, checkpoint_pages: 1000 }
+        Options {
+            cache_bytes: 64 << 20,
+            max_rows: 1000,
+            query_timeout: Some(Duration::from_secs(10)),
+            sync: true,
+            checkpoint_pages: 1000,
+        }
     }
 }
 
@@ -72,9 +78,17 @@ impl Database {
     pub fn open_with(dir: impl AsRef<Path>, opts: Options) -> Result<Database> {
         let store = Store::open(
             dir.as_ref(),
-            StoreOptions { cache_pages: opts.cache_bytes / PAGE_SIZE, checkpoint_pages: opts.checkpoint_pages.max(1), sync: opts.sync },
+            StoreOptions {
+                cache_pages: opts.cache_bytes / PAGE_SIZE,
+                checkpoint_pages: opts.checkpoint_pages.max(1),
+                sync: opts.sync,
+            },
         )?;
-        Ok(Database { store, opts, dir: dir.as_ref().to_path_buf() })
+        Ok(Database {
+            store,
+            opts,
+            dir: dir.as_ref().to_path_buf(),
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -82,13 +96,20 @@ impl Database {
     }
 
     fn limits(&self) -> Limits {
-        Limits { max_rows: self.opts.max_rows, deadline: self.opts.query_timeout.map(|t| Instant::now() + t) }
+        Limits {
+            max_rows: self.opts.max_rows,
+            deadline: self.opts.query_timeout.map(|t| Instant::now() + t),
+        }
     }
 
     /// Runs `f` atomically: every change is kept if it returns `Ok`, and none if it returns `Err`.
     /// A failed write inside `f` also undoes everything, even if `f` ignores the error.
     pub fn transaction<T>(&self, f: impl FnOnce(&mut Transaction<'_>) -> Result<T>) -> Result<T> {
-        let mut t = Transaction { tx: self.store.write()?, limits: self.limits(), failed: None };
+        let mut t = Transaction {
+            tx: self.store.write()?,
+            limits: self.limits(),
+            failed: None,
+        };
         let out = f(&mut t)?;
         if let Some(e) = t.failed {
             return Err(e);
@@ -98,7 +119,10 @@ impl Database {
     }
 
     pub fn collections(&self) -> Result<Vec<CollectionInfo>> {
-        Ok(catalog::list(&self.store.read())?.into_iter().map(|c| c.info).collect())
+        Ok(catalog::list(&self.store.read())?
+            .into_iter()
+            .map(|c| c.info)
+            .collect())
     }
 
     pub fn collection(&self, name: &str) -> Result<CollectionInfo> {
@@ -132,9 +156,13 @@ impl Database {
     pub fn execute(&self, s: &Statement) -> Result<Outcome> {
         match s {
             Statement::Get(q) => self.get(q).map(Outcome::Records),
-            Statement::Count { collection, filter } => {
-                exec::count(&self.store.read(), collection, filter.as_ref(), &self.limits()).map(Outcome::Count)
-            }
+            Statement::Count { collection, filter } => exec::count(
+                &self.store.read(),
+                collection,
+                filter.as_ref(),
+                &self.limits(),
+            )
+            .map(Outcome::Count),
             _ => self.transaction(|t| t.execute(s)),
         }
     }
@@ -149,7 +177,11 @@ impl Database {
     /// Runs one EasyQuery sentence. Adding to a collection that does not exist creates it.
     pub fn query(&self, text: &str, params: &Params) -> Result<Outcome> {
         let s = self.prepare(text, params)?;
-        if s.is_write() { self.transaction(|t| t.execute_creating(&s)) } else { self.execute(&s) }
+        if s.is_write() {
+            self.transaction(|t| t.execute_creating(&s))
+        } else {
+            self.execute(&s)
+        }
     }
 
     /// Writes a consistent copy to one file. Reads continue; commits wait until it is done.
@@ -161,8 +193,13 @@ impl Database {
     pub fn restore(&self, path: impl AsRef<Path>) -> Result<CheckReport> {
         let mut tx = self.store.write()?;
         tx.replace_with(path.as_ref())?;
-        let report = check::run(&tx)
-            .map_err(|e| Error::new(ErrorCode::Corrupt, format!("The backup is damaged: {}", e.message)).hint("Nothing was changed"))?;
+        let report = check::run(&tx).map_err(|e| {
+            Error::new(
+                ErrorCode::Corrupt,
+                format!("The backup is damaged: {}", e.message),
+            )
+            .hint("Nothing was changed")
+        })?;
         tx.commit()?;
         Ok(report)
     }

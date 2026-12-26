@@ -56,7 +56,10 @@ pub const RUNTIME_FILE: &str = "server.json";
 #[cfg(unix)]
 fn private(path: &Path, mode: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    Ok(std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?)
+    Ok(std::fs::set_permissions(
+        path,
+        std::fs::Permissions::from_mode(mode),
+    )?)
 }
 #[cfg(not(unix))]
 fn private(_: &Path, _: u32) -> Result<()> {
@@ -65,17 +68,20 @@ fn private(_: &Path, _: u32) -> Result<()> {
 
 fn write_private(path: &Path, text: &str) -> Result<()> {
     let _ = std::fs::remove_file(path);
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    std::io::Write::write_all(&mut o.open(path)?, text.as_bytes())?;
+    std::io::Write::write_all(
+        &mut easydb_engine::private_file().create_new(true).open(path)?,
+        text.as_bytes(),
+    )?;
     Ok(())
 }
 
 impl App {
     /// Opens the database. `config.data_dir` must already be absolute or relative to the process.
-    pub fn open(config: Config, config_path: Option<PathBuf>, local_token: &str) -> Result<Arc<App>> {
+    pub fn open(
+        config: Config,
+        config_path: Option<PathBuf>,
+        local_token: &str,
+    ) -> Result<Arc<App>> {
         config.validate()?;
         let opts = Options {
             cache_bytes: config.cache_mb << 20,
@@ -85,7 +91,13 @@ impl App {
         };
         let db = Database::open_with(&config.data_dir, opts)?;
         private(&config.data_dir, 0o700)?;
-        let system = Database::open_with(config.data_dir.join("system"), Options { cache_bytes: 1 << 20, ..Options::default() })?;
+        let system = Database::open_with(
+            config.data_dir.join("system"),
+            Options {
+                cache_bytes: 1 << 20,
+                ..Options::default()
+            },
+        )?;
         Ok(Arc::new(App {
             db,
             auth: auth::Auth::open(system, local_token)?,
@@ -107,8 +119,14 @@ impl App {
             return Ok(None);
         }
         let made = self.auth.create("Admin", true, Permissions::new());
-        let (secret, _) = made.map_err(|e| Error::new(ErrorCode::Io, format!("Could not create the admin key: {e:?}")))?;
-        self.auth.audit("Command line", "Created the first admin API key")?;
+        let (secret, _) = made.map_err(|e| {
+            Error::new(
+                ErrorCode::Io,
+                format!("Could not create the admin key: {e:?}"),
+            )
+        })?;
+        self.auth
+            .audit("Command line", "Created the first admin API key")?;
         Ok(Some(secret))
     }
 
@@ -130,7 +148,9 @@ pub struct Server {
 
 async fn bind(host: &str, port: u16, setting: &str) -> Result<TcpListener> {
     TcpListener::bind((host, port)).await.map_err(|e| {
-        Error::new(ErrorCode::Io, format!("Cannot use {host}:{port}: {e}")).hint(format!("Stop the program using it, or change {setting} in {CONFIG_FILE}"))
+        Error::new(ErrorCode::Io, format!("Cannot use {host}:{port}: {e}")).hint(format!(
+            "Stop the program using it, or change {setting} in {CONFIG_FILE}"
+        ))
     })
 }
 
@@ -144,7 +164,12 @@ impl Server {
         let app = App::open(config, config_path, &token)?;
         let info = json!({ "pid": std::process::id(), "api": local(&api)?, "dashboard": local(&dashboard)?, "token": token });
         write_private(&runtime_file, &info.to_string())?;
-        Ok(Server { app, api, dashboard, runtime_file })
+        Ok(Server {
+            app,
+            api,
+            dashboard,
+            runtime_file,
+        })
     }
 
     pub fn app(&self) -> &Arc<App> {
@@ -171,7 +196,12 @@ impl Server {
                     .await
             }
         };
-        let both = async { tokio::try_join!(serve(self.api, self.app.api()), serve(self.dashboard, self.app.dashboard())) };
+        let both = async {
+            tokio::try_join!(
+                serve(self.api, self.app.api()),
+                serve(self.dashboard, self.app.dashboard())
+            )
+        };
         tokio::pin!(both);
         let result = tokio::select! {
             r = &mut both => r.map(|_| ()),
@@ -190,7 +220,11 @@ impl Server {
 
 fn local(l: &TcpListener) -> Result<String> {
     let a = l.local_addr()?;
-    let host = if a.ip().is_unspecified() || a.ip().is_loopback() { "localhost".into() } else { a.ip().to_string() };
+    let host = if a.ip().is_unspecified() || a.ip().is_loopback() {
+        "localhost".into()
+    } else {
+        a.ip().to_string()
+    };
     Ok(format!("http://{host}:{}", a.port()))
 }
 

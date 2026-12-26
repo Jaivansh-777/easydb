@@ -18,5 +18,6 @@ pub use check::CheckReport;
 pub use db::{Database, Options, Stats, Transaction};
 pub use error::{Error, ErrorCode, Result};
 pub use exec::{Outcome, Rows};
+pub use pager::private_file;
 pub use query::ast::{CompareOp, Expr, GetQuery, SortKey, Statement};
 pub use value::Value;

@@ -10,9 +10,12 @@ fn bad(message: impl Into<String>) -> Error {
 }
 
 fn object<'a>(j: &'a Json, allowed: &[&str], what: &str) -> Result<&'a Map<String, Json>> {
-    let o = j.as_object().ok_or_else(|| bad(format!("{what} must be an object")))?;
+    let o = j
+        .as_object()
+        .ok_or_else(|| bad(format!("{what} must be an object")))?;
     match o.keys().find(|k| !allowed.contains(&k.as_str())) {
-        Some(k) => Err(bad(format!("Unknown setting '{k}' in {what}")).hint(format!("Allowed: {}", allowed.join(", ")))),
+        Some(k) => Err(bad(format!("Unknown setting '{k}' in {what}"))
+            .hint(format!("Allowed: {}", allowed.join(", ")))),
         None => Ok(o),
     }
 }
@@ -26,7 +29,8 @@ pub fn path(text: &str) -> Result<Path> {
 }
 
 fn text<'a>(j: Option<&'a Json>, what: &str) -> Result<&'a str> {
-    j.and_then(Json::as_str).ok_or_else(|| bad(format!("{what} must be text")))
+    j.and_then(Json::as_str)
+        .ok_or_else(|| bad(format!("{what} must be text")))
 }
 
 pub fn compare_op(name: &str) -> Result<(CompareOp, bool)> {
@@ -73,7 +77,11 @@ fn expr(j: &Json, depth: usize) -> Result<Expr> {
     if j.is_array() {
         return Ok(Expr::And(list(j)?));
     }
-    let o = object(j, &["field", "op", "value", "and", "or", "not"], "a condition")?;
+    let o = object(
+        j,
+        &["field", "op", "value", "and", "or", "not"],
+        "a condition",
+    )?;
     if let (1, Some((k, v))) = (o.len(), o.iter().next()) {
         match k.as_str() {
             "and" => return Ok(Expr::And(list(v)?)),
@@ -90,19 +98,31 @@ fn expr(j: &Json, depth: usize) -> Result<Expr> {
     if op == CompareOp::OneOf && !matches!(value, Value::Array(_)) {
         return Err(bad("'is one of' needs a list of values"));
     }
-    let e = Expr::Compare { path: path(text(o.get("field"), "field")?)?, op, value };
+    let e = Expr::Compare {
+        path: path(text(o.get("field"), "field")?)?,
+        op,
+        value,
+    };
     Ok(if negate { Expr::Not(Box::new(e)) } else { e })
 }
 
 fn whole(o: &Map<String, Json>, key: &str) -> Result<Option<usize>> {
     match o.get(key) {
         None | Some(Json::Null) => Ok(None),
-        Some(v) => v.as_u64().filter(|n| *n <= 1_000_000_000).map(|n| Some(n as usize)).ok_or_else(|| bad(format!("{key} must be a whole number, zero or more"))),
+        Some(v) => v
+            .as_u64()
+            .filter(|n| *n <= 1_000_000_000)
+            .map(|n| Some(n as usize))
+            .ok_or_else(|| bad(format!("{key} must be a whole number, zero or more"))),
     }
 }
 
 pub fn get(collection: &str, j: &Json) -> Result<GetQuery> {
-    let o = object(j, &["where", "sort", "select", "limit", "offset", "after"], "the query")?;
+    let o = object(
+        j,
+        &["where", "sort", "select", "limit", "offset", "after"],
+        "the query",
+    )?;
     let empty = vec![];
     let list = |key: &str| -> Result<&Vec<Json>> {
         match o.get(key) {
@@ -118,11 +138,17 @@ pub fn get(collection: &str, j: &Json) -> Result<GetQuery> {
             Some("desc") => true,
             Some(_) => return Err(bad("Sort direction must be asc or desc")),
         };
-        Ok(SortKey { path: path(text(s.get("field"), "A sort field")?)?, descending })
+        Ok(SortKey {
+            path: path(text(s.get("field"), "A sort field")?)?,
+            descending,
+        })
     });
     Ok(GetQuery {
         collection: collection.into(),
-        select: list("select")?.iter().map(|s| path(text(Some(s), "A selected field")?)).collect::<Result<_>>()?,
+        select: list("select")?
+            .iter()
+            .map(|s| path(text(Some(s), "A selected field")?))
+            .collect::<Result<_>>()?,
         filter: o.get("where").map_or(Ok(None), filter)?,
         sort: sort.collect::<Result<_>>()?,
         limit: whole(o, "limit")?,
@@ -134,16 +160,25 @@ pub fn get(collection: &str, j: &Json) -> Result<GetQuery> {
     })
 }
 
+/// Fields to set, and fields to remove.
+pub type Changes = (Vec<(Path, Value)>, Vec<Path>);
+
 /// A patch such as `{"status": "active", "address.city": "Hisar"}`. Dots reach into objects.
-pub fn patch(set: Option<&Json>, unset: Option<&Json>) -> Result<(Vec<(Path, Value)>, Vec<Path>)> {
+pub fn patch(set: Option<&Json>, unset: Option<&Json>) -> Result<Changes> {
     let set = match set {
         None => vec![],
-        Some(Json::Object(o)) => o.iter().map(|(k, v)| Ok((path(k)?, Value::from_json(v)?))).collect::<Result<_>>()?,
+        Some(Json::Object(o)) => o
+            .iter()
+            .map(|(k, v)| Ok((path(k)?, Value::from_json(v)?)))
+            .collect::<Result<_>>()?,
         Some(_) => return Err(bad("The changes must be an object")),
     };
     let unset = match unset {
         None => vec![],
-        Some(Json::Array(a)) => a.iter().map(|s| path(text(Some(s), "A field to remove")?)).collect::<Result<_>>()?,
+        Some(Json::Array(a)) => a
+            .iter()
+            .map(|s| path(text(Some(s), "A field to remove")?))
+            .collect::<Result<_>>()?,
         Some(_) => return Err(bad("'unset' must be a list of field names")),
     };
     if set.is_empty() && unset.is_empty() {
@@ -165,7 +200,10 @@ pub fn operation(j: &Json) -> Result<Statement> {
     let collection = text(o.get("collection"), "collection")?.to_string();
     if op == "add" {
         let record = Value::from_json(o.get("record").ok_or_else(|| bad("add needs a record"))?)?;
-        return Ok(Statement::Add { collection, records: vec![record] });
+        return Ok(Statement::Add {
+            collection,
+            records: vec![record],
+        });
     }
     let filter = match (o.get("id"), o.get("where")) {
         (Some(_), Some(_)) => return Err(bad("Use either id or where, not both")),
@@ -174,11 +212,17 @@ pub fn operation(j: &Json) -> Result<Statement> {
         (None, None) => None,
     };
     if filter.is_none() && o.get("all") != Some(&Json::Bool(true)) {
-        return Err(bad(format!("This would {op} every record")).hint("Add an id or a where, or send all: true"));
+        return Err(bad(format!("This would {op} every record"))
+            .hint("Add an id or a where, or send all: true"));
     }
     Ok(if op == "update" {
         let (set, unset) = patch(o.get("set"), o.get("unset"))?;
-        Statement::Update { collection, filter, set, unset }
+        Statement::Update {
+            collection,
+            filter,
+            set,
+            unset,
+        }
     } else {
         Statement::Delete { collection, filter }
     })

@@ -96,7 +96,11 @@ pub struct Fail {
 
 impl Fail {
     pub fn new(message: impl Into<String>) -> Self {
-        Fail { message: message.into(), hint: None, position: None }
+        Fail {
+            message: message.into(),
+            hint: None,
+            position: None,
+        }
     }
     pub fn hint(mut self, h: impl Into<String>) -> Self {
         self.hint = Some(h.into());
@@ -112,7 +116,11 @@ impl Fail {
 
 impl From<easydb_engine::Error> for Fail {
     fn from(e: easydb_engine::Error) -> Self {
-        Fail { message: e.message, hint: e.hint, position: e.span }
+        Fail {
+            message: e.message,
+            hint: e.hint,
+            position: e.span,
+        }
     }
 }
 
@@ -144,10 +152,18 @@ fn execute(cli: &Cli) -> Result<(), Fail> {
         Command::Start { background, host } => start(&cli.config, *background, host.as_deref())?,
         Command::Stop => stop(&load(&cli.config)?)?,
         Command::Status => status(&load(&cli.config)?)?,
-        Command::Collections => show::collections(&connect()?.call("GET", "/v1/collections", Json::Null)?),
+        Command::Collections => {
+            show::collections(&connect()?.call("GET", "/v1/collections", Json::Null)?)
+        }
         Command::Query { text, json } => {
-            let r = connect()?.call("POST", "/v1/query", json!({ "query": text })).inspect_err(|e| point_at(text, e))?;
-            if *json { println!("{}", serde_json::to_string_pretty(&r).expect("JSON prints")) } else { show::result(&r) }
+            let r = connect()?
+                .call("POST", "/v1/query", json!({ "query": text }))
+                .inspect_err(|e| point_at(text, e))?;
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&r).expect("JSON prints"))
+            } else {
+                show::result(&r)
+            }
         }
         Command::Shell => shell(&connect()?)?,
         Command::Backup { file } => backup(&connect()?, file.as_deref())?,
@@ -156,10 +172,16 @@ fn execute(cli: &Cli) -> Result<(), Fail> {
             let c = connect()?;
             let r = progress("Checking", || c.call("POST", "/v1/check", Json::Null))?;
             if r["ok"] != true {
-                return Err(Fail::new(format!("Damage found: {}", r["problem"].as_str().unwrap_or("unknown")))
-                    .hint("Restore from your latest backup: easydb restore <file>"));
+                return Err(Fail::new(format!(
+                    "Damage found: {}",
+                    r["problem"].as_str().unwrap_or("unknown")
+                ))
+                .hint("Restore from your latest backup: easydb restore <file>"));
             }
-            println!("No problems found: {} collections, {} records, {} index entries, {} pages", r["collections"], r["records"], r["indexEntries"], r["pages"]);
+            println!(
+                "No problems found. Collections: {}, records: {}, index entries: {}, pages: {}",
+                r["collections"], r["records"], r["indexEntries"], r["pages"]
+            );
         }
         Command::Keys(k) => keys(&connect()?, k)?,
     }
@@ -168,14 +190,28 @@ fn execute(cli: &Cli) -> Result<(), Fail> {
 
 fn init(path: &Path) -> Result<(), Fail> {
     if path.exists() {
-        return Err(Fail::new(format!("{} already exists", path.display())).hint("This folder already has a database. Start it with: easydb start"));
+        return Err(Fail::new(format!("{} already exists", path.display()))
+            .hint("This folder already has a database. Start it with: easydb start"));
     }
     let config = Config::default();
-    let folder = path.parent().unwrap_or(Path::new("")).join(&config.data_dir);
+    let folder = path
+        .parent()
+        .unwrap_or(Path::new(""))
+        .join(&config.data_dir);
     if folder.join("data.edb").exists() {
-        return Err(Fail::new(format!("{} already holds a database", folder.display())).hint("Move it away first, or put easydb.json back"));
+        return Err(
+            Fail::new(format!("{} already holds a database", folder.display()))
+                .hint("Move it away first, or put easydb.json back"),
+        );
     }
-    let app = App::open(Config { data_dir: folder.clone(), ..config.clone() }, None, &App::new_token()?)?;
+    let app = App::open(
+        Config {
+            data_dir: folder.clone(),
+            ..config.clone()
+        },
+        None,
+        &App::new_token()?,
+    )?;
     let key = app.first_key()?;
     std::fs::write(folder.join(".gitignore"), "*\n").map_err(easydb_engine::Error::from)?;
     config.save(path)?;
@@ -194,7 +230,9 @@ fn start(path: &Path, background: bool, host: Option<&str>) -> Result<(), Fail> 
         config.host = h.into();
     }
     if let Some(r) = running(&config) {
-        return Err(Fail::new("EasyDB is already running").hint(format!("Dashboard: {}", r.dashboard)));
+        return Err(
+            Fail::new("EasyDB is already running").hint(format!("Dashboard: {}", r.dashboard))
+        );
     }
     if !config.data_dir.join("data.edb").exists() {
         return Err(Fail::new("There is no database here yet").hint("Run: easydb init"));
@@ -232,9 +270,18 @@ fn start(path: &Path, background: bool, host: Option<&str>) -> Result<(), Fail> 
 fn start_in_background(path: &Path, config: &Config, host: Option<&str>) -> Result<(), Fail> {
     let io = |e: std::io::Error| Fail::new(format!("Could not start in the background: {e}"));
     let log = config.data_dir.join("server.log");
-    let out = std::fs::OpenOptions::new().create(true).append(true).open(&log).map_err(io)?;
+    let out = easydb_engine::private_file()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .map_err(io)?;
     let mut cmd = std::process::Command::new(std::env::current_exe().map_err(io)?);
-    cmd.arg("--config").arg(path).arg("start").stdin(std::process::Stdio::null()).stdout(out.try_clone().map_err(io)?).stderr(out);
+    cmd.arg("--config")
+        .arg(path)
+        .arg("start")
+        .stdin(std::process::Stdio::null())
+        .stdout(out.try_clone().map_err(io)?)
+        .stderr(out);
     if let Some(h) = host {
         cmd.args(["--host", h]);
     }
@@ -245,17 +292,24 @@ fn start_in_background(path: &Path, config: &Config, host: Option<&str>) -> Resu
     let begin = Instant::now();
     while begin.elapsed() < Duration::from_secs(60) {
         if let Some(r) = running(config) {
-            println!("EasyDB is running\n  API        {}\n  Dashboard  {}\n  Log        {}\n\nStop it with: easydb stop", r.api, r.dashboard, log.display());
+            println!(
+                "EasyDB is running\n  API        {}\n  Dashboard  {}\n  Log        {}\n\nStop it with: easydb stop",
+                r.api,
+                r.dashboard,
+                log.display()
+            );
             return Ok(());
         }
         if child.try_wait().map_err(io)?.is_some() {
             let text = std::fs::read_to_string(&log).unwrap_or_default();
             let last = text.rfind("Error:").map_or("", |i| text[i + 6..].trim());
-            return Err(Fail::new(format!("EasyDB did not start. {last}")).hint(format!("Full log: {}", log.display())));
+            return Err(Fail::new(format!("EasyDB did not start. {last}"))
+                .hint(format!("Full log: {}", log.display())));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    Err(Fail::new("EasyDB is taking longer than a minute to start").hint(format!("It may still be recovering. See {}", log.display())))
+    Err(Fail::new("EasyDB is taking longer than a minute to start")
+        .hint(format!("It may still be recovering. See {}", log.display())))
 }
 
 fn stop(config: &Config) -> Result<(), Fail> {
@@ -280,13 +334,25 @@ fn status(config: &Config) -> Result<(), Fail> {
     match &c {
         Client::Running { api, dashboard, .. } => {
             println!("EasyDB {} is running", s["version"].as_str().unwrap_or(""));
-            println!("  API          {api}\n  Dashboard    {dashboard}\n  Running for  {}", show::duration(s["uptimeSeconds"].as_u64().unwrap_or(0)));
+            println!(
+                "  API          {api}\n  Dashboard    {dashboard}\n  Running for  {}",
+                show::duration(s["uptimeSeconds"].as_u64().unwrap_or(0))
+            );
         }
-        Client::Direct { .. } => println!("EasyDB is not running. Start it with: easydb start"),
+        Client::Direct { .. } => {}
     }
-    println!("  Collections  {}\n  Records      {}\n  Data size    {}", s["collections"], s["records"], show::bytes(s["dataBytes"].as_u64().unwrap_or(0)));
+    println!(
+        "  Collections  {}\n  Records      {}\n  Data size    {}",
+        s["collections"],
+        s["records"],
+        show::bytes(s["dataBytes"].as_u64().unwrap_or(0))
+    );
+    if matches!(c, Client::Direct { .. }) {
+        return Err(Fail::new("EasyDB is not running").hint("Start it with: easydb start"));
+    }
     if s["writesStopped"] == true {
-        return Err(Fail::new("A disk error stopped all writes").hint("Check the disk, then restart EasyDB"));
+        return Err(Fail::new("A disk error stopped all writes")
+            .hint("Check the disk, then restart EasyDB"));
     }
     Ok(())
 }
@@ -313,24 +379,38 @@ where
             std::thread::sleep(Duration::from_millis(60));
         }
         eprint!("\r\x1b[K");
-        job.join().unwrap_or_else(|_| Err(Fail::new("The command crashed")))
+        job.join()
+            .unwrap_or_else(|_| Err(Fail::new("The command crashed")))
     })
 }
 
 fn backup(c: &Client, file: Option<&Path>) -> Result<(), Fail> {
     let made = progress("Copying", || c.call("POST", "/v1/backups", Json::Null))?;
     let name = made["name"].as_str().unwrap_or_default().to_string();
-    let target = file.map_or_else(|| PathBuf::from(format!("easydb-{name}")), Path::to_path_buf);
+    let target = file.map_or_else(
+        || PathBuf::from(format!("easydb-{name}")),
+        Path::to_path_buf,
+    );
     if target.exists() {
-        return Err(Fail::new(format!("{} already exists", target.display())).hint("Choose another file name"));
+        return Err(Fail::new(format!("{} already exists", target.display()))
+            .hint("Choose another file name"));
     }
     let bytes = progress("Saving", || c.download(&format!("/v1/backups/{name}")))?;
     let io = |e: std::io::Error| Fail::new(format!("Cannot write {}: {e}", target.display()));
-    let mut f = std::fs::File::create_new(&target).map_err(io)?;
-    f.write_all(&bytes).and_then(|()| f.sync_all()).map_err(io)?;
+    let mut f = easydb_engine::private_file()
+        .create_new(true)
+        .open(&target)
+        .map_err(io)?;
+    f.write_all(&bytes)
+        .and_then(|()| f.sync_all())
+        .map_err(io)?;
     // The copy inside the data folder was only a step on the way to this file.
     c.call("DELETE", &format!("/v1/backups/{name}"), Json::Null)?;
-    println!("Saved {} ({})", target.display(), show::bytes(bytes.len() as u64));
+    println!(
+        "Saved {} ({})",
+        target.display(),
+        show::bytes(bytes.len() as u64)
+    );
     Ok(())
 }
 
@@ -340,12 +420,19 @@ fn restore(c: &Client, file: &Path, yes: bool) -> Result<(), Fail> {
     }
     if !yes {
         if !std::io::stdin().is_terminal() {
-            return Err(Fail::new("Restoring replaces all current data").hint("Add --yes to confirm"));
+            return Err(
+                Fail::new("Restoring replaces all current data").hint("Add --yes to confirm")
+            );
         }
-        print!("This replaces all current data with {}. Continue? [y/N] ", file.display());
+        print!(
+            "This replaces all current data with {}. Continue? [y/N] ",
+            file.display()
+        );
         let _ = std::io::stdout().flush();
         let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer).map_err(|e| Fail::new(e.to_string()))?;
+        std::io::stdin()
+            .read_line(&mut answer)
+            .map_err(|e| Fail::new(e.to_string()))?;
         if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
             println!("Nothing was changed");
             return Ok(());
@@ -353,11 +440,19 @@ fn restore(c: &Client, file: &Path, yes: bool) -> Result<(), Fail> {
     }
     let up = progress("Reading", || c.upload("/v1/backups/upload", file))?;
     let name = up["name"].as_str().unwrap_or_default().to_string();
-    let result = progress("Restoring", || c.call("POST", &format!("/v1/backups/{name}/restore"), Json::Null));
+    let result = progress("Restoring", || {
+        c.call("POST", &format!("/v1/backups/{name}/restore"), Json::Null)
+    });
     c.call("DELETE", &format!("/v1/backups/{name}"), Json::Null)?;
     let r = result?;
-    println!("Restored {} records in {} collections", r["records"], r["collections"]);
-    println!("The previous data was kept as backup {}", r["previousDataSavedAs"].as_str().unwrap_or(""));
+    println!(
+        "Restored. Records: {}, collections: {}",
+        r["records"], r["collections"]
+    );
+    println!(
+        "The previous data was kept as backup {}",
+        r["previousDataSavedAs"].as_str().unwrap_or("")
+    );
     Ok(())
 }
 
@@ -370,11 +465,18 @@ fn keys(c: &Client, k: &Keys) -> Result<(), Fail> {
                 body["permissions"] = json!({});
             }
             for a in allow {
-                let (collection, actions) = a.split_once(':').ok_or_else(|| Fail::new(format!("'{a}' is not a permission")).hint("Write it like leads:create or products:read,update"))?;
+                let (collection, actions) = a.split_once(':').ok_or_else(|| {
+                    Fail::new(format!("'{a}' is not a permission"))
+                        .hint("Write it like leads:create or products:read,update")
+                })?;
                 body["permissions"][collection] = actions.split(',').map(str::trim).collect();
             }
             let r = c.call("POST", "/v1/keys", body)?;
-            println!("Created key \"{}\" (shown only once, so save it now):\n\n  {}\n", r["name"].as_str().unwrap_or(""), r["secret"].as_str().unwrap_or(""));
+            println!(
+                "Created key \"{}\" (shown only once, so save it now):\n\n  {}\n",
+                r["name"].as_str().unwrap_or(""),
+                r["secret"].as_str().unwrap_or("")
+            );
         }
         Keys::Revoke { id } => {
             c.call("DELETE", &format!("/v1/keys/{id}"), Json::Null)?;
@@ -434,9 +536,16 @@ fn shell(c: &Client) -> Result<(), Fail> {
                 break;
             }
         }
-        return if failed { Err(Fail::new("Some queries failed")) } else { Ok(()) };
+        return if failed {
+            Err(Fail::new("Some queries failed"))
+        } else {
+            Ok(())
+        };
     }
-    println!("EasyDB {}. Type a query, or 'help'.", env!("CARGO_PKG_VERSION"));
+    println!(
+        "EasyDB {}. Type a query, or 'help'.",
+        env!("CARGO_PKG_VERSION")
+    );
     let mut editor = rustyline::DefaultEditor::new().map_err(|e| Fail::new(e.to_string()))?;
     loop {
         match editor.readline("easydb> ") {

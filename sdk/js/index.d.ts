@@ -91,6 +91,8 @@ export interface Collection<T> {
   sort(field: Field<T>, direction?: "asc" | "desc"): Query<T>;
   select(...fields: Field<T>[]): Query<T>;
   limit(n: number): Query<T>;
+  /** The first records, up to the server's maximum. `all` returns every record. */
+  get(): Promise<Saved<T>[]>;
   all(): Promise<Saved<T>[]>;
   first(): Promise<Saved<T> | null>;
   count(): Promise<number>;

@@ -136,7 +136,11 @@ pub fn index_key(v: &Value) -> Option<Vec<u8>> {
         Value::Bool(b) => out.extend([TAG_BOOL, u8::from(*b)]),
         Value::Number(n) => {
             let bits = n.to_bits();
-            let bits = if bits >> 63 == 1 { !bits } else { bits | 1 << 63 };
+            let bits = if bits >> 63 == 1 {
+                !bits
+            } else {
+                bits | 1 << 63
+            };
             out.push(TAG_NUMBER);
             out.extend(bits.to_be_bytes());
         }

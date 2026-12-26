@@ -55,6 +55,7 @@ test("queries, sorting, fields and pages", async () => {
   await db.createCollection("items");
   await items.addMany(Array.from({ length: 1000 }, (_, n) => ({ n, even: n % 2 === 0 })));
   await items.addMany(Array.from({ length: 250 }, (_, i) => ({ n: 1000 + i, even: i % 2 === 0 })));
+  assert.equal((await items.get()).length, 1000);
   assert.equal((await items.all()).length, 1250);
   assert.equal((await items.sort("n", "desc").all()).length, 1250);
   assert.equal(await items.where("even", "is", true).where("n", "<", 10).count(), 5);

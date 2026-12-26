@@ -4,7 +4,11 @@ use easydb_engine::*;
 use serde_json::{Value as Json, json};
 
 pub fn fast() -> Options {
-    Options { sync: false, checkpoint_pages: 40, ..Options::default() }
+    Options {
+        sync: false,
+        checkpoint_pages: 40,
+        ..Options::default()
+    }
 }
 
 pub fn open(dir: &tempfile::TempDir) -> Database {
@@ -27,7 +31,11 @@ pub fn try_q(db: &Database, text: &str) -> Result<Json> {
 }
 
 pub fn names(j: &Json) -> Vec<&str> {
-    j.as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect()
+    j.as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect()
 }
 
 pub fn def(j: Json) -> CollectionDef {

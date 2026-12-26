@@ -3,10 +3,19 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 fn run(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_easydb")).args(args).current_dir(dir).stdin(Stdio::null()).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_easydb"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
 }
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 fn ok(dir: &Path, args: &[&str]) -> String {
     let o = run(dir, args);
@@ -24,7 +33,10 @@ fn setup() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     assert!(ok(dir.path(), &["init"]).contains("edb_"));
     let f = dir.path().join("easydb.json");
-    let c = std::fs::read_to_string(&f).unwrap().replace("8081", "0").replace("8080", "0");
+    let c = std::fs::read_to_string(&f)
+        .unwrap()
+        .replace("8081", "0")
+        .replace("8080", "0");
     std::fs::write(f, c).unwrap();
     dir
 }
@@ -38,30 +50,62 @@ fn without_a_server() {
     fails(d, &["init"], "already exists");
     fails(d, &["stop"], "not running");
     assert!(ok(d, &["collections"]).contains("No collections yet"));
-    ok(d, &["query", "add customer with name \"Rahul\" and city \"Sirsa\""]);
+    ok(
+        d,
+        &[
+            "query",
+            "add customer with name \"Rahul\" and city \"Sirsa\"",
+        ],
+    );
     ok(d, &["query", "add customer with name \"A\u{1b}[2J\""]);
     let shown = ok(d, &["query", "show all customers"]);
-    assert!(shown.contains("Rahul") && shown.contains("2 records") && !shown.contains('\u{1b}'), "{shown}");
-    assert!(ok(d, &["status"]).contains("not running"));
-    fails(d, &["query", "show customers where city is Sirsa"], "                             ^^^^^");
+    assert!(
+        shown.contains("Rahul") && shown.contains("2 records") && !shown.contains('\u{1b}'),
+        "{shown}"
+    );
+    fails(d, &["status"], "not running");
+    fails(
+        d,
+        &["query", "show customers where city is Sirsa"],
+        "                             ^^^^^",
+    );
     fails(d, &["query", "delete customers"], "every record");
 
     ok(d, &["backup", "copy.easydb"]);
+    #[cfg(unix)]
+    for f in ["copy.easydb", "easydb-data/data.edb", "easydb-data/wal.log"] {
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(d.join(f)).unwrap().permissions(),
+        );
+        assert_eq!(mode & 0o077, 0, "{f} must be private");
+    }
     fails(d, &["backup", "copy.easydb"], "already exists");
     ok(d, &["query", "delete all customers"]);
     fails(d, &["restore", "copy.easydb"], "--yes");
-    assert!(ok(d, &["restore", "copy.easydb", "--yes"]).contains("Restored 2 records"));
+    assert!(ok(d, &["restore", "copy.easydb", "--yes"]).contains("Records: 2"));
     assert_eq!(ok(d, &["query", "count customers"]).trim(), "2");
     assert!(ok(d, &["check"]).contains("No problems found"));
 
-    let made = ok(d, &["keys", "create", "site", "--allow", "customers:read,create"]);
-    let id = made.split("edb_").nth(1).unwrap().split('_').next().unwrap().to_string();
+    let made = ok(
+        d,
+        &["keys", "create", "site", "--allow", "customers:read,create"],
+    );
+    let id = made
+        .split("edb_")
+        .nth(1)
+        .unwrap()
+        .split('_')
+        .next()
+        .unwrap()
+        .to_string();
     assert!(ok(d, &["keys", "list"]).contains("customers:read,create"));
     ok(d, &["keys", "revoke", &id]);
     fails(d, &["keys", "revoke", &id], "no API key");
     assert_eq!(run(d, &["keys", "create", "x"]).status.code(), Some(2));
 
-    let c = std::fs::read_to_string(d.join("easydb.json")).unwrap().replace("cacheMb", "cachMb");
+    let c = std::fs::read_to_string(d.join("easydb.json"))
+        .unwrap()
+        .replace("cacheMb", "cachMb");
     std::fs::write(d.join("easydb.json"), c).unwrap();
     fails(d, &["status"], "cachMb");
 }
@@ -87,6 +131,44 @@ fn with_a_server() {
     assert!(ok(d, &["stop"]).contains("stopped"));
     assert_eq!(ok(d, &["query", "count orders"]).trim(), "1");
     // A crash leaves server.json behind. The next command must not be fooled by it.
-    std::fs::write(d.join("easydb-data/server.json"), r#"{"api":"http://localhost:9","dashboard":"","token":"x"}"#).unwrap();
+    std::fs::write(
+        d.join("easydb-data/server.json"),
+        r#"{"api":"http://localhost:9","dashboard":"","token":"x"}"#,
+    )
+    .unwrap();
     assert_eq!(ok(d, &["query", "count orders"]).trim(), "1");
+}
+
+/// A file size limit makes the operating system refuse writes, like a full disk does.
+#[cfg(unix)]
+#[test]
+fn a_full_disk_stops_writes_and_loses_nothing() {
+    let dir = setup();
+    let d = dir.path();
+    let queries: String = (0..400)
+        .map(|i| format!("add item with n {i} and pad \"{}\"\n", "x".repeat(900)))
+        .collect();
+    std::fs::write(d.join("queries"), queries).unwrap();
+    // Units are 512 or 1024 bytes depending on the shell. Both are smaller than the log needs.
+    let script = format!(
+        "trap '' XFSZ; ulimit -f 1500; {} shell < queries",
+        env!("CARGO_BIN_EXE_easydb")
+    );
+    let o = Command::new("sh")
+        .args(["-c", &script])
+        .current_dir(d)
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    let all = text(&o);
+    let saved = all.matches("Added 1 record").count();
+    assert!(saved > 10 && saved < 400, "{saved}");
+    assert!(all.contains("A disk error stopped all writes"), "{all}");
+    ok(d, &["check"]);
+    assert_eq!(
+        ok(d, &["query", "count items"]).trim(),
+        saved.to_string(),
+        "every confirmed record survives, and nothing else"
+    );
+    ok(d, &["query", "add item with n 1000"]);
 }

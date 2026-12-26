@@ -14,7 +14,12 @@ struct Running {
 }
 
 fn start_with(dir: tempfile::TempDir, change: impl FnOnce(&mut Config)) -> Running {
-    let mut config = Config { data_dir: dir.path().join("data"), api_port: 0, dashboard_port: 0, ..Config::default() };
+    let mut config = Config {
+        data_dir: dir.path().join("data"),
+        api_port: 0,
+        dashboard_port: 0,
+        ..Config::default()
+    };
     change(&mut config);
     let data = config.data_dir.clone();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -22,14 +27,23 @@ fn start_with(dir: tempfile::TempDir, change: impl FnOnce(&mut Config)) -> Runni
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let s = Server::start(config, None).await.unwrap();
             let key = s.app().first_key().unwrap().unwrap_or_default();
-            tx.send((s.api_url().unwrap(), s.dashboard_url().unwrap(), key)).unwrap();
+            tx.send((s.api_url().unwrap(), s.dashboard_url().unwrap(), key))
+                .unwrap();
             s.run().await.unwrap();
         });
     });
     let (api, dashboard, admin) = rx.recv().unwrap();
-    let info: Json = serde_json::from_str(&std::fs::read_to_string(data.join("server.json")).unwrap()).unwrap();
+    let info: Json =
+        serde_json::from_str(&std::fs::read_to_string(data.join("server.json")).unwrap()).unwrap();
     let strip = |u: String| u.replace("http://localhost", "127.0.0.1");
-    Running { api: strip(api), dashboard: strip(dashboard), admin, local: info["token"].as_str().unwrap().into(), dir, thread: Some(thread) }
+    Running {
+        api: strip(api),
+        dashboard: strip(dashboard),
+        admin,
+        local: info["token"].as_str().unwrap().into(),
+        dir,
+        thread: Some(thread),
+    }
 }
 
 fn start() -> Running {
@@ -44,19 +58,27 @@ struct Res {
 
 impl Res {
     fn json(&self) -> Json {
-        serde_json::from_slice(&self.body).unwrap_or_else(|_| panic!("not JSON: {}", String::from_utf8_lossy(&self.body)))
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|_| panic!("not JSON: {}", String::from_utf8_lossy(&self.body)))
     }
     fn code(&self) -> String {
         self.json()["error"]["code"].as_str().unwrap_or("").into()
     }
     fn header(&self, name: &str) -> Option<&str> {
-        self.head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim()))
+        self.head.lines().find_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.trim())
+        })
     }
 }
 
 fn raw(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Res {
     let mut s = TcpStream::connect(addr).unwrap();
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        body.len()
+    );
     for (k, v) in headers {
         req += &format!("{k}: {v}\r\n");
     }
@@ -64,7 +86,10 @@ fn raw(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u
     let _ = s.write_all(body);
     let mut out = vec![];
     let _ = s.read_to_end(&mut out);
-    let split = out.windows(4).position(|w| w == b"\r\n\r\n").expect("a response");
+    let split = out
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("a response");
     let head = String::from_utf8_lossy(&out[..split]).into_owned();
     let mut body = out[split + 4..].to_vec();
     if head.to_lowercase().contains("transfer-encoding: chunked") {
@@ -80,28 +105,61 @@ fn raw(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u
         }
         body = joined;
     }
-    Res { status: head.split(' ').nth(1).unwrap().parse().unwrap(), head, body }
+    Res {
+        status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+        head,
+        body,
+    }
 }
 
 impl Running {
     fn call(&self, key: &str, method: &str, path: &str, body: Json) -> Res {
         let auth = format!("Bearer {key}");
-        let body = if body.is_null() { String::new() } else { body.to_string() };
-        raw(&self.api, method, path, &[("Authorization", &auth), ("Content-Type", "application/json")], body.as_bytes())
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        raw(
+            &self.api,
+            method,
+            path,
+            &[
+                ("Authorization", &auth),
+                ("Content-Type", "application/json"),
+            ],
+            body.as_bytes(),
+        )
     }
     fn ok(&self, method: &str, path: &str, body: Json) -> Json {
         let r = self.call(&self.admin, method, path, body);
-        assert_eq!(r.status, 200, "{method} {path}: {}", String::from_utf8_lossy(&r.body));
+        assert_eq!(
+            r.status,
+            200,
+            "{method} {path}: {}",
+            String::from_utf8_lossy(&r.body)
+        );
         r.json()
     }
     fn query(&self, key: &str, text: &str) -> Res {
         self.call(key, "POST", "/v1/query", json!({ "query": text }))
     }
     fn key(&self, permissions: Json) -> String {
-        self.ok("POST", "/v1/keys", json!({ "name": "test", "permissions": permissions }))["secret"].as_str().unwrap().into()
+        self.ok(
+            "POST",
+            "/v1/keys",
+            json!({ "name": "test", "permissions": permissions }),
+        )["secret"]
+            .as_str()
+            .unwrap()
+            .into()
     }
     fn stop(mut self) -> tempfile::TempDir {
-        assert_eq!(self.call(&self.local, "POST", "/v1/shutdown", Json::Null).status, 200);
+        assert_eq!(
+            self.call(&self.local, "POST", "/v1/shutdown", Json::Null)
+                .status,
+            200
+        );
         self.thread.take().unwrap().join().unwrap();
         self.dir
     }
@@ -111,23 +169,56 @@ impl Running {
 fn records_from_start_to_finish_and_after_a_restart() {
     let s = start();
     s.ok("POST", "/v1/collections", json!({"name": "customers", "fields": [{"name": "email", "type": "string", "unique": true}]}));
-    let r = s.ok("POST", "/v1/collections/customers/records", json!({"name": "Rahul", "email": "r@x.in"}));
+    let r = s.ok(
+        "POST",
+        "/v1/collections/customers/records",
+        json!({"name": "Rahul", "email": "r@x.in"}),
+    );
     let id = r["id"].as_str().unwrap().to_string();
     let path = format!("/v1/collections/customers/records/{id}");
     assert_eq!(s.ok("GET", &path, Json::Null)["name"], "Rahul");
-    assert_eq!(s.ok("PATCH", &path, json!({"set": {"address.city": "Sirsa"}}))["address"]["city"], "Sirsa");
-    assert_eq!(s.ok("POST", "/v1/collections/customers/records", json!([{"name": "A"}, {"name": "B"}]))["count"], 2);
+    assert_eq!(
+        s.ok("PATCH", &path, json!({"set": {"address.city": "Sirsa"}}))["address"]["city"],
+        "Sirsa"
+    );
+    assert_eq!(
+        s.ok(
+            "POST",
+            "/v1/collections/customers/records",
+            json!([{"name": "A"}, {"name": "B"}])
+        )["count"],
+        2
+    );
 
-    let bad = s.call(&s.admin, "POST", "/v1/collections/customers/records", json!([{"name": "C"}, {"name": "D", "email": "r@x.in"}]));
+    let bad = s.call(
+        &s.admin,
+        "POST",
+        "/v1/collections/customers/records",
+        json!([{"name": "C"}, {"name": "D", "email": "r@x.in"}]),
+    );
     assert_eq!((bad.status, bad.code().as_str()), (409, "UNIQUE_VIOLATION"));
-    assert_eq!(s.ok("POST", "/v1/collections/customers/count", json!({}))["count"], 3, "half of a list was added");
+    assert_eq!(
+        s.ok("POST", "/v1/collections/customers/count", json!({}))["count"],
+        3,
+        "half of a list was added"
+    );
 
-    let q = s.ok("POST", "/v1/collections/customers/query", json!({"where": {"field": "email", "op": "is", "value": "r@x.in"}, "select": ["name"]}));
+    let q = s.ok(
+        "POST",
+        "/v1/collections/customers/query",
+        json!({"where": {"field": "email", "op": "is", "value": "r@x.in"}, "select": ["name"]}),
+    );
     assert_eq!(q["records"], json!([{"id": id, "name": "Rahul"}]));
     assert_eq!(q["plan"], "Used the index on email");
-    let e = s.query(&s.admin, "show customers where city is Sirsa").json();
+    let e = s
+        .query(&s.admin, "show customers where city is Sirsa")
+        .json();
     assert_eq!(e["error"]["position"], json!({"start": 29, "length": 5}));
-    let p = s.ok("POST", "/v1/query", json!({"query": "show customers where name is :n", "params": {"n": "A"}}));
+    let p = s.ok(
+        "POST",
+        "/v1/query",
+        json!({"query": "show customers where name is :n", "params": {"n": "A"}}),
+    );
     assert_eq!(p["records"].as_array().unwrap().len(), 1);
 
     let b = json!({"operations": [
@@ -137,19 +228,54 @@ fn records_from_start_to_finish_and_after_a_restart() {
     ]});
     let r = s.call(&s.admin, "POST", "/v1/batch", b.clone());
     assert_eq!(r.status, 404);
-    assert!(r.json()["error"]["message"].as_str().unwrap().starts_with("Operation 3 failed, so nothing was changed"));
+    assert!(
+        r.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Operation 3 failed, so nothing was changed")
+    );
     assert_eq!(s.ok("GET", &path, Json::Null)["name"], "Rahul");
 
-    assert_eq!(s.call(&s.admin, "GET", "/v1/collections/customers/records/nope", Json::Null).code(), "RECORD_NOT_FOUND");
-    assert_eq!(s.call(&s.admin, "POST", "/v1/collections/customers/delete", json!({})).status, 400, "deleting everything needs all: true");
-    assert_eq!(s.ok("POST", "/v1/collections/customers/delete", json!({"where": {"field": "name", "op": "is", "value": "A"}}))["count"], 1);
+    assert_eq!(
+        s.call(
+            &s.admin,
+            "GET",
+            "/v1/collections/customers/records/nope",
+            Json::Null
+        )
+        .code(),
+        "RECORD_NOT_FOUND"
+    );
+    assert_eq!(
+        s.call(
+            &s.admin,
+            "POST",
+            "/v1/collections/customers/delete",
+            json!({})
+        )
+        .status,
+        400,
+        "deleting everything needs all: true"
+    );
+    assert_eq!(
+        s.ok(
+            "POST",
+            "/v1/collections/customers/delete",
+            json!({"where": {"field": "name", "op": "is", "value": "A"}})
+        )["count"],
+        1
+    );
 
     let admin = s.admin.clone();
     let dir = s.stop();
     assert!(!dir.path().join("data/server.json").exists());
     let s = start_with(dir, |_| {});
     let r = s.call(&admin, "GET", &path, Json::Null);
-    assert_eq!((r.status, r.json()["name"].clone()), (200, json!("Rahul")), "data and keys survive a restart");
+    assert_eq!(
+        (r.status, r.json()["name"].clone()),
+        (200, json!("Rahul")),
+        "data and keys survive a restart"
+    );
     s.stop();
 }
 
@@ -158,15 +284,32 @@ fn keys_only_do_what_they_are_allowed_to() {
     let s = start();
     for c in ["leads", "secrets"] {
         s.ok("POST", "/v1/collections", json!({ "name": c }));
-        s.ok("POST", &format!("/v1/collections/{c}/records"), json!({"id": "1", "phone": "555"}));
+        s.ok(
+            "POST",
+            &format!("/v1/collections/{c}/records"),
+            json!({"id": "1", "phone": "555"}),
+        );
     }
     let form = s.key(json!({"leads": ["create"]}));
-    assert_eq!(s.call(&form, "POST", "/v1/collections/leads/records", json!({"name": "A"})).status, 200);
+    assert_eq!(
+        s.call(
+            &form,
+            "POST",
+            "/v1/collections/leads/records",
+            json!({"name": "A"})
+        )
+        .status,
+        200
+    );
     for (method, path, body) in [
         ("GET", "/v1/collections/leads/records/1", Json::Null),
         ("POST", "/v1/collections/leads/query", json!({})),
         ("POST", "/v1/collections/leads/count", json!({})),
-        ("PATCH", "/v1/collections/leads/records/1", json!({"set": {"a": 1}})),
+        (
+            "PATCH",
+            "/v1/collections/leads/records/1",
+            json!({"set": {"a": 1}}),
+        ),
         ("DELETE", "/v1/collections/leads/records/1", Json::Null),
         ("POST", "/v1/collections/leads/delete", json!({"all": true})),
         ("POST", "/v1/collections/secrets/records", json!({"a": 1})),
@@ -174,15 +317,27 @@ fn keys_only_do_what_they_are_allowed_to() {
         ("POST", "/v1/query", json!({"query": "show secrets"})),
         ("POST", "/v1/query", json!({"query": "delete all leads"})),
         ("POST", "/v1/query", json!({"query": "add thing with a 1"})),
-        ("POST", "/v1/batch", json!({"operations": [{"op": "add", "collection": "leads", "record": {}}, {"op": "delete", "collection": "secrets", "id": "1"}]})),
+        (
+            "POST",
+            "/v1/batch",
+            json!({"operations": [{"op": "add", "collection": "leads", "record": {}}, {"op": "delete", "collection": "secrets", "id": "1"}]}),
+        ),
         ("POST", "/v1/collections", json!({"name": "x"})),
         ("PATCH", "/v1/collections/leads", json!({"strict": true})),
         ("DELETE", "/v1/collections/leads", Json::Null),
-        ("PUT", "/v1/collections/leads/fields/a", json!({"type": "string"})),
+        (
+            "PUT",
+            "/v1/collections/leads/fields/a",
+            json!({"type": "string"}),
+        ),
         ("DELETE", "/v1/collections/leads/fields/a", Json::Null),
         ("GET", "/v1/keys", Json::Null),
         ("POST", "/v1/keys", json!({"name": "x", "admin": true})),
-        ("PATCH", "/v1/keys/x", json!({"permissions": {"*": ["read"]}})),
+        (
+            "PATCH",
+            "/v1/keys/x",
+            json!({"permissions": {"*": ["read"]}}),
+        ),
         ("DELETE", "/v1/keys/x", Json::Null),
         ("GET", "/v1/activity", Json::Null),
         ("POST", "/v1/check", Json::Null),
@@ -197,24 +352,59 @@ fn keys_only_do_what_they_are_allowed_to() {
         ("POST", "/v1/shutdown", Json::Null),
     ] {
         let r = s.call(&form, method, path, body);
-        assert_eq!((r.status, r.code().as_str()), (403, "FORBIDDEN"), "{method} {path}");
-        assert_eq!(s.call("", method, path, Json::Null).status, 401, "{method} {path} without a key");
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (403, "FORBIDDEN"),
+            "{method} {path}"
+        );
+        assert_eq!(
+            s.call("", method, path, Json::Null).status,
+            401,
+            "{method} {path} without a key"
+        );
     }
-    assert_eq!(s.ok("POST", "/v1/collections/leads/count", json!({}))["count"], 2, "a refused batch changed something");
+    assert_eq!(
+        s.ok("POST", "/v1/collections/leads/count", json!({}))["count"],
+        2,
+        "a refused batch changed something"
+    );
     let seen = s.call(&form, "GET", "/v1/collections", Json::Null).json();
     assert_eq!(seen["collections"].as_array().unwrap().len(), 1);
-    assert_eq!(s.call(&form, "GET", "/v1/status", Json::Null).json().get("dataDir"), None);
+    assert_eq!(
+        s.call(&form, "GET", "/v1/status", Json::Null)
+            .json()
+            .get("dataDir"),
+        None
+    );
+
+    // `secret` would find `secrets`, but the answer must be the same as for a name that finds nothing.
+    let answer = |q: &str| s.query(&form, q).json();
+    assert_eq!(answer("show secret"), answer("show nothing"));
 
     // Without read access, a write must not reveal what is stored.
     let blind = s.key(json!({"leads": ["update", "delete"]}));
-    let r = s.call(&blind, "PATCH", "/v1/collections/leads/records/1", json!({"set": {"seen": true}}));
+    let r = s.call(
+        &blind,
+        "PATCH",
+        "/v1/collections/leads/records/1",
+        json!({"set": {"seen": true}}),
+    );
     assert_eq!(r.json(), json!({"id": "1"}));
-    let probe = json!({"where": {"field": "phone", "op": "starts with", "value": "5"}, "set": {"a": 1}});
-    assert_eq!(s.call(&blind, "POST", "/v1/collections/leads/update", probe).status, 403);
+    let probe =
+        json!({"where": {"field": "phone", "op": "starts with", "value": "5"}, "set": {"a": 1}});
+    assert_eq!(
+        s.call(&blind, "POST", "/v1/collections/leads/update", probe)
+            .status,
+        403
+    );
 
     // Names of other collections are not suggested.
     let all = s.key(json!({"*": ["read"]}));
-    assert!(s.query(&all, "show secret_things").json()["error"].get("hint").is_none());
+    assert!(
+        s.query(&all, "show secret_things").json()["error"]
+            .get("hint")
+            .is_none()
+    );
     s.stop();
 }
 
@@ -222,25 +412,60 @@ fn keys_only_do_what_they_are_allowed_to() {
 fn keys_are_hashed_changed_and_revoked() {
     let s = start();
     s.ok("POST", "/v1/collections", json!({"name": "a"}));
-    let made = s.ok("POST", "/v1/keys", json!({"name": "site", "permissions": {"a": ["read"]}}));
-    let (secret, id) = (made["secret"].as_str().unwrap(), made["id"].as_str().unwrap());
-    assert!(!s.ok("GET", "/v1/keys", Json::Null).to_string().contains("secret"));
+    let made = s.ok(
+        "POST",
+        "/v1/keys",
+        json!({"name": "site", "permissions": {"a": ["read"]}}),
+    );
+    let (secret, id) = (
+        made["secret"].as_str().unwrap(),
+        made["id"].as_str().unwrap(),
+    );
+    assert!(
+        !s.ok("GET", "/v1/keys", Json::Null)
+            .to_string()
+            .contains("secret")
+    );
     for file in ["data/system/data.edb", "data/system/wal.log"] {
         let bytes = std::fs::read(s.dir.path().join(file)).unwrap();
         for k in [secret, &s.admin] {
             let tail = k.rsplit('_').next().unwrap().as_bytes();
-            assert!(!bytes.windows(tail.len()).any(|w| w == tail), "a key was stored in plain text in {file}");
+            assert!(
+                !bytes.windows(tail.len()).any(|w| w == tail),
+                "a key was stored in plain text in {file}"
+            );
         }
     }
-    let read = || s.call(secret, "POST", "/v1/collections/a/query", json!({})).status;
+    let read = || {
+        s.call(secret, "POST", "/v1/collections/a/query", json!({}))
+            .status
+    };
     assert_eq!(read(), 200);
-    s.ok("PATCH", &format!("/v1/keys/{id}"), json!({"permissions": {"a": ["create"]}}));
+    s.ok(
+        "PATCH",
+        &format!("/v1/keys/{id}"),
+        json!({"permissions": {"a": ["create"]}}),
+    );
     assert_eq!(read(), 403);
     s.ok("DELETE", &format!("/v1/keys/{id}"), Json::Null);
     assert_eq!(read(), 401);
     let admin_id = s.admin.split('_').nth(1).unwrap().to_string();
-    assert_eq!(s.call(&s.admin, "DELETE", &format!("/v1/keys/{admin_id}"), Json::Null).code(), "LAST_ADMIN_KEY");
-    for bad in [json!({"name": "x"}), json!({"name": "", "admin": true}), json!({"name": "x", "permissions": {"a": ["fly"]}}), json!({"name": "x", "admin": true, "permissions": {"a": ["read"]}})] {
+    assert_eq!(
+        s.call(
+            &s.admin,
+            "DELETE",
+            &format!("/v1/keys/{admin_id}"),
+            Json::Null
+        )
+        .code(),
+        "LAST_ADMIN_KEY"
+    );
+    for bad in [
+        json!({"name": "x"}),
+        json!({"name": "", "admin": true}),
+        json!({"name": "x", "permissions": {"a": ["fly"]}}),
+        json!({"name": "x", "admin": true, "permissions": {"a": ["read"]}}),
+    ] {
         assert_eq!(s.call(&s.admin, "POST", "/v1/keys", bad).status, 400);
     }
     s.ok("GET", "/v1/status", Json::Null);
@@ -259,44 +484,117 @@ fn limits_are_enforced() {
         c.max_body_mb = 1;
     });
     s.ok("POST", "/v1/collections", json!({"name": "a"}));
-    let big = s.call(&s.admin, "POST", "/v1/collections/a/records", json!({"t": "x".repeat(2 << 20)}));
+    let big = s.call(
+        &s.admin,
+        "POST",
+        "/v1/collections/a/records",
+        json!({"t": "x".repeat(2 << 20)}),
+    );
     assert_eq!((big.status, big.code().as_str()), (413, "TOO_LARGE"));
     let auth = format!("Bearer {}", s.admin);
-    let r = raw(&s.api, "POST", "/v1/query", &[("Authorization", &auth)], b"{not json");
+    let r = raw(
+        &s.api,
+        "POST",
+        "/v1/query",
+        &[("Authorization", &auth)],
+        b"{not json",
+    );
     assert_eq!((r.status, r.code().as_str()), (400, "BAD_REQUEST"));
     let deep = format!("{}1{}", "[".repeat(100_000), "]".repeat(100_000));
-    assert_eq!(raw(&s.api, "POST", "/v1/query", &[("Authorization", &auth)], deep.as_bytes()).status, 400);
-    let limited = (0..40).map(|_| s.query(&s.admin, "count a")).find(|r| r.status == 429).expect("a rate limit");
+    assert_eq!(
+        raw(
+            &s.api,
+            "POST",
+            "/v1/query",
+            &[("Authorization", &auth)],
+            deep.as_bytes()
+        )
+        .status,
+        400
+    );
+    let limited = (0..40)
+        .map(|_| s.query(&s.admin, "count a"))
+        .find(|r| r.status == 429)
+        .expect("a rate limit");
     assert!(limited.header("retry-after").is_some());
 
-    // Guessing keys is slowed down, even for a correct key that comes later.
-    let codes: Vec<_> = (0..25).map(|_| s.query("edb_x_y", "count a").status).collect();
+    // Guessing keys is slowed down, but it cannot lock out someone with a correct key.
+    let other = s
+        .call(
+            &s.local,
+            "POST",
+            "/v1/keys",
+            json!({"name": "b", "permissions": {"a": ["read"]}}),
+        )
+        .json()["secret"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let codes: Vec<_> = (0..25)
+        .map(|_| s.query("edb_x_y", "count a").status)
+        .collect();
     assert_eq!((codes[0], codes[24]), (401, 429));
+    assert_eq!(s.query(&other, "count a").status, 200);
 }
 
 #[test]
 fn browsers_are_kept_at_a_distance() {
-    let s = start_with(tempfile::tempdir().unwrap(), |c| c.allowed_origins = vec!["https://shop.example".into()]);
+    let s = start_with(tempfile::tempdir().unwrap(), |c| {
+        c.allowed_origins = vec!["https://shop.example".into()]
+    });
     s.ok("POST", "/v1/collections", json!({"name": "products"}));
     let public = s.key(json!({"products": ["read"]}));
     let from = |key: &str, origin: &str| {
         let auth = format!("Bearer {key}");
-        raw(&s.api, "POST", "/v1/collections/products/query", &[("Authorization", &auth), ("Origin", origin)], b"{}")
+        raw(
+            &s.api,
+            "POST",
+            "/v1/collections/products/query",
+            &[("Authorization", &auth), ("Origin", origin)],
+            b"{}",
+        )
     };
     let good = from(&public, "https://shop.example");
-    assert_eq!((good.status, good.header("access-control-allow-origin")), (200, Some("https://shop.example")));
-    assert_eq!(from(&public, "https://evil.example").header("access-control-allow-origin"), None);
-    assert_eq!(from(&s.admin, "https://shop.example").code(), "ADMIN_KEY_IN_BROWSER");
+    assert_eq!(
+        (good.status, good.header("access-control-allow-origin")),
+        (200, Some("https://shop.example"))
+    );
+    assert_eq!(
+        from(&public, "https://evil.example").header("access-control-allow-origin"),
+        None
+    );
+    assert_eq!(
+        from(&s.admin, "https://shop.example").code(),
+        "ADMIN_KEY_IN_BROWSER"
+    );
     let pre = |o| raw(&s.api, "OPTIONS", "/v1/query", &[("Origin", o)], b"");
-    assert!(pre("https://shop.example").header("access-control-allow-origin").is_some());
-    assert!(pre("https://evil.example").header("access-control-allow-origin").is_none());
+    assert!(
+        pre("https://shop.example")
+            .header("access-control-allow-origin")
+            .is_some()
+    );
+    assert!(
+        pre("https://evil.example")
+            .header("access-control-allow-origin")
+            .is_none()
+    );
 
     // Dashboard: a cookie works only together with a header other sites cannot send.
     let d = &s.dashboard;
     let key = json!({"key": s.admin}).to_string();
     assert_eq!(raw(d, "POST", "/session", &[], key.as_bytes()).status, 403);
     let ours = ("X-EasyDB-Dashboard", "1");
-    assert_eq!(raw(d, "POST", "/session", &[ours], json!({"key": public}).to_string().as_bytes()).status, 403);
+    assert_eq!(
+        raw(
+            d,
+            "POST",
+            "/session",
+            &[ours],
+            json!({"key": public}).to_string().as_bytes()
+        )
+        .status,
+        403
+    );
     let r = raw(d, "POST", "/session", &[ours], key.as_bytes());
     let set = r.header("set-cookie").unwrap().to_string();
     assert!(set.contains("HttpOnly") && set.contains("SameSite=Strict"));
@@ -305,8 +603,22 @@ fn browsers_are_kept_at_a_distance() {
     assert_eq!(raw(d, "GET", "/v1/keys", &[cookie], b"").status, 403);
     assert_eq!(raw(d, "GET", "/v1/keys", &[ours], b"").status, 401);
     let auth = format!("Bearer {}", s.admin);
-    assert_eq!(raw(d, "GET", "/v1/keys", &[ours, ("Authorization", &auth)], b"").status, 401, "the dashboard port takes no API keys");
-    assert_eq!(raw(d, "OPTIONS", "/v1/keys", &[("Origin", "https://shop.example")], b"").header("access-control-allow-origin"), None);
+    assert_eq!(
+        raw(d, "GET", "/v1/keys", &[ours, ("Authorization", &auth)], b"").status,
+        401,
+        "the dashboard port takes no API keys"
+    );
+    assert_eq!(
+        raw(
+            d,
+            "OPTIONS",
+            "/v1/keys",
+            &[("Origin", "https://shop.example")],
+            b""
+        )
+        .header("access-control-allow-origin"),
+        None
+    );
     raw(d, "DELETE", "/session", &[ours, cookie], b"");
     assert_eq!(raw(d, "GET", "/v1/keys", &[ours, cookie], b"").status, 401);
     s.stop();
@@ -316,28 +628,83 @@ fn browsers_are_kept_at_a_distance() {
 fn backups_restore_everything_except_access() {
     let s = start();
     s.query(&s.admin, "add customer with name \"A\"");
-    let name = s.ok("POST", "/v1/backups", Json::Null)["name"].as_str().unwrap().to_string();
+    let name = s.ok("POST", "/v1/backups", Json::Null)["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let auth = format!("Bearer {}", s.admin);
-    let file = raw(&s.api, "GET", &format!("/v1/backups/{name}"), &[("Authorization", &auth)], b"");
+    let file = raw(
+        &s.api,
+        "GET",
+        &format!("/v1/backups/{name}"),
+        &[("Authorization", &auth)],
+        b"",
+    );
     assert_eq!((file.status, file.body.len() % 8192), (200, 0));
     s.query(&s.admin, "delete all customers");
     let later = s.key(json!({"customers": ["read"]}));
 
     let r = s.ok("POST", &format!("/v1/backups/{name}/restore"), Json::Null);
     assert_eq!(r["records"], 1);
-    assert_eq!(s.query(&later, "count customers").json()["count"], 1, "a key made after the backup still works");
+    assert_eq!(
+        s.query(&later, "count customers").json()["count"],
+        1,
+        "a key made after the backup still works"
+    );
     let undo = r["previousDataSavedAs"].as_str().unwrap();
     s.ok("POST", &format!("/v1/backups/{undo}/restore"), Json::Null);
-    assert_eq!(s.query(&s.admin, "count customers").json()["count"], 0, "the restore can be undone");
+    assert_eq!(
+        s.query(&s.admin, "count customers").json()["count"],
+        0,
+        "the restore can be undone"
+    );
 
-    let up = raw(&s.api, "POST", "/v1/backups/upload", &[("Authorization", &auth)], &file.body).json();
-    s.ok("POST", &format!("/v1/backups/{}/restore", up["name"].as_str().unwrap()), Json::Null);
+    let up = raw(
+        &s.api,
+        "POST",
+        "/v1/backups/upload",
+        &[("Authorization", &auth)],
+        &file.body,
+    )
+    .json();
+    s.ok(
+        "POST",
+        &format!("/v1/backups/{}/restore", up["name"].as_str().unwrap()),
+        Json::Null,
+    );
     assert_eq!(s.query(&s.admin, "count customers").json()["count"], 1);
-    let junk = raw(&s.api, "POST", "/v1/backups/upload", &[("Authorization", &auth)], b"junk").json();
-    assert_eq!(s.call(&s.admin, "POST", &format!("/v1/backups/{}/restore", junk["name"].as_str().unwrap()), Json::Null).code(), "BAD_BACKUP");
+    let junk = raw(
+        &s.api,
+        "POST",
+        "/v1/backups/upload",
+        &[("Authorization", &auth)],
+        b"junk",
+    )
+    .json();
+    assert_eq!(
+        s.call(
+            &s.admin,
+            "POST",
+            &format!("/v1/backups/{}/restore", junk["name"].as_str().unwrap()),
+            Json::Null
+        )
+        .code(),
+        "BAD_BACKUP"
+    );
     assert_eq!(s.query(&s.admin, "count customers").json()["count"], 1);
-    for path in ["..%2Fdata.edb", "..%2F..%2Fx.easydb", "a%2Fb.easydb", ".easydb", "%00.easydb"] {
-        assert_eq!(s.call(&s.admin, "GET", &format!("/v1/backups/{path}"), Json::Null).status, 400, "{path}");
+    for path in [
+        "..%2Fdata.edb",
+        "..%2F..%2Fx.easydb",
+        "a%2Fb.easydb",
+        ".easydb",
+        "%00.easydb",
+    ] {
+        assert_eq!(
+            s.call(&s.admin, "GET", &format!("/v1/backups/{path}"), Json::Null)
+                .status,
+            400,
+            "{path}"
+        );
     }
     assert_eq!(s.ok("POST", "/v1/check", Json::Null)["ok"], true);
     assert_eq!(s.call(&s.admin, "GET", "/nope", Json::Null).status, 404);
@@ -347,8 +714,20 @@ fn backups_restore_everything_except_access() {
 #[test]
 fn settings_change_while_running() {
     let s = start();
-    assert_eq!(s.ok("PATCH", "/v1/settings", json!({"allowedOrigins": ["https://a.example"]}))["allowedOrigins"], json!(["https://a.example"]));
-    for bad in [json!({"allowedOrigins": ["*"]}), json!({"allowedOrigins": ["https://a.example/path"]}), json!({"dataDir": "/etc"}), json!({"rateLimitPerMinute": 0})] {
+    assert_eq!(
+        s.ok(
+            "PATCH",
+            "/v1/settings",
+            json!({"allowedOrigins": ["https://a.example"]})
+        )["allowedOrigins"],
+        json!(["https://a.example"])
+    );
+    for bad in [
+        json!({"allowedOrigins": ["*"]}),
+        json!({"allowedOrigins": ["https://a.example/path"]}),
+        json!({"dataDir": "/etc"}),
+        json!({"rateLimitPerMinute": 0}),
+    ] {
         assert_eq!(s.call(&s.admin, "PATCH", "/v1/settings", bad).status, 400);
     }
     s.stop();
