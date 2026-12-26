@@ -21,12 +21,14 @@ You need a recent [Rust](https://rustup.rs) (1.89 at least; tested with 1.99) an
 
 ```sh
 npm --prefix dashboard ci && npm --prefix dashboard run build
-cargo install --path crates/cli
+cargo install --locked --path crates/cli
 
 mkdir my-data && cd my-data
 easydb init      # prints your admin key once: save it
 easydb start
 ```
+
+If `easydb` is an unknown command, [add Cargo's folder to your PATH](docs/INSTALLATION.md).
 
 Open <http://localhost:8080> and sign in with the admin key. In another terminal, in the same folder:
 

@@ -12,8 +12,15 @@ In the project folder:
 ```sh
 npm --prefix dashboard ci
 npm --prefix dashboard run build
-cargo install --path crates/cli
+cargo install --locked --path crates/cli
 easydb version
+```
+
+If the terminal says that `easydb` is an unknown command, it does not look in Cargo's folder yet. Add it once:
+
+```sh
+fish_add_path ~/.cargo/bin                                  # fish
+echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> ~/.bashrc    # bash, then open a new terminal
 ```
 
 Build the dashboard first, because it is packed into the program. Without it, EasyDB works and says that the dashboard is not included.
