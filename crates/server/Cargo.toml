@@ -1,0 +1,25 @@
+[package]
+name = "easydb-server"
+description = "HTTP API, access control and dashboard host for EasyDB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+easydb-engine = { path = "../engine" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "sync", "fs", "macros", "io-util", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = { version = "0.3", default-features = false }
+tower = { version = "0.5", features = ["util"] }
+parking_lot = "0.12"
+serde.workspace = true
+serde_json.workspace = true
+getrandom.workspace = true
+sha2 = "0.10"
+subtle = "2.6"
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile = "3"
