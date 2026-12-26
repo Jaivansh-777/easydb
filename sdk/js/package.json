@@ -1,0 +1,24 @@
+{
+  "name": "@easydb/client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JavaScript client for EasyDB",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "main": "./index.cjs",
+  "module": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./index.d.ts", "default": "./index.js" },
+      "require": { "types": "./index.d.cts", "default": "./index.cjs" }
+    }
+  },
+  "files": ["index.js", "index.cjs", "index.d.ts", "index.d.cts", "README.md"],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs --check && tsc -p test && node --test test/sdk.test.mjs"
+  },
+  "devDependencies": { "@types/node": "^24", "typescript": "^5.9" }
+}
