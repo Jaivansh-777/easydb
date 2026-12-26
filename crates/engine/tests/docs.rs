@@ -36,8 +36,18 @@ fn every_documented_query_is_valid() {
 /// Every phrase in the table of comparisons, either complete or followed by a value.
 #[test]
 fn every_documented_comparison_is_valid() {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/QUERY_LANGUAGE.md")).unwrap();
-    let table = text.split("| Meaning | Write |").nth(1).unwrap().split("\n\n").next().unwrap();
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/QUERY_LANGUAGE.md"
+    ))
+    .unwrap();
+    let table = text
+        .split("| Meaning | Write |")
+        .nth(1)
+        .unwrap()
+        .split("\n\n")
+        .next()
+        .unwrap();
     let mut seen = 0;
     for phrase in table.split('`').skip(1).step_by(2) {
         let query = match phrase.strip_prefix("not ") {
