@@ -1,0 +1,21 @@
+[package]
+name = "easydb-engine"
+description = "Storage engine, transactions and EasyQuery language for EasyDB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+crc32fast = "1.5"
+parking_lot = "0.12"
+serde_json.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"
+
+[[bench]]
+name = "engine"
+harness = false
