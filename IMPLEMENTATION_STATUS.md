@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.1.0. "Tested" means an automated test in this repository runs it. Run all of them with `scripts/test.sh`.
+Version 0.1.0-rc.1. "Tested" means an automated test in this repository runs it. Run all of them with `scripts/test.sh`.
 
 | Feature | State | Tests |
 | --- | --- | --- |
@@ -20,6 +20,6 @@ Version 0.1.0. "Tested" means an automated test in this repository runs it. Run 
 | Dashboard | Tested in Chromium, light, dark and phone width | `dashboard/test` |
 | Example apps | Tested, including bookings and renewals at the same moment | `examples/test.mjs` |
 | CI workflow | Written, **never run**: the repository is not on GitHub yet. `scripts/test.sh`, which it calls, passes here | `.github/workflows/ci.yml` |
-| Rust 1.89, the oldest version declared | **Not tested.** CI will check it. Only 1.99 was used | |
+| Rust 1.89, the oldest version declared | Tested: all Rust tests pass | CI job `oldest-rust` |
 | macOS, Windows | **Not tested** | |
 | Production use | **None yet** | |

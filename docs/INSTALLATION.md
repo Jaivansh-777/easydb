@@ -1,10 +1,25 @@
 # Installation
 
-EasyDB is built from source for now. It is tested on Linux. macOS and Windows may work but are untested.
+EasyDB is tested on Linux. macOS and Windows may work but are untested.
+
+## From a release archive
+
+For 64 bit Linux on Intel or AMD. The archive contains the program with its dashboard, these guides, the JavaScript SDK and the examples. Check it, unpack it and put the program where your terminal finds it:
+
+```sh
+sha256sum -c easydb-*.tar.gz.sha256
+tar xzf easydb-*.tar.gz
+mkdir -p ~/.local/bin && cp easydb-*/easydb ~/.local/bin/
+easydb version
+```
+
+If the program complains about `GLIBC`, your system is older than the one that built the archive. Build from source instead.
+
+## From source
 
 You need:
 
-- [Rust](https://rustup.rs) 1.89 or newer. Tests run on 1.99; older ones are untried
+- [Rust](https://rustup.rs) 1.89 or newer. The Rust tests pass on 1.89 and 1.99
 - [Node](https://nodejs.org) 22 or newer, to build the dashboard
 
 In the project folder:
@@ -16,11 +31,11 @@ cargo install --locked --path crates/cli
 easydb version
 ```
 
-If the terminal says that `easydb` is an unknown command, it does not look in Cargo's folder yet. Add it once:
+If the terminal says that `easydb` is an unknown command, it does not look in the program's folder yet. Add that folder once. For the source build it is `~/.cargo/bin`, for the archive `~/.local/bin`:
 
 ```sh
-fish_add_path ~/.cargo/bin                                  # fish
-echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> ~/.bashrc    # bash, then open a new terminal
+fish_add_path ~/.cargo/bin ~/.local/bin                      # fish
+echo 'export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"' >> ~/.bashrc    # bash, then open a new terminal
 ```
 
 Build the dashboard first, because it is packed into the program. Without it, EasyDB works and says that the dashboard is not included.

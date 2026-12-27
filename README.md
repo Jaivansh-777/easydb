@@ -17,12 +17,18 @@ It is one program with its own storage engine, written in Rust. It does not run 
 
 ## Quick start
 
-You need a recent [Rust](https://rustup.rs) (1.89 at least; tested with 1.99) and Node 22 or newer. There are no ready-made downloads yet. [Other ways and updates](docs/INSTALLATION.md).
+**With a release archive** (64 bit Linux on Intel or AMD), nothing else is needed. In the unpacked folder:
+
+```sh
+mkdir -p ~/.local/bin && cp easydb ~/.local/bin/
+easydb open shop
+```
+
+**From the source code** you need [Rust](https://rustup.rs) 1.89 or newer and [Node](https://nodejs.org) 22 or newer:
 
 ```sh
 npm --prefix dashboard ci && npm --prefix dashboard run build
 cargo install --locked --path crates/cli
-
 easydb open shop
 ```
 
@@ -30,7 +36,7 @@ That is all. It creates a database in the folder `shop`, starts it and opens the
 
 ![Making a table from a ready-made one](docs/images/new-table.png)
 
-If `easydb` is an unknown command, [add Cargo's folder to your PATH](docs/INSTALLATION.md).
+If `easydb` is an unknown command, [add its folder to your PATH](docs/INSTALLATION.md).
 
 You can do the same with sentences:
 

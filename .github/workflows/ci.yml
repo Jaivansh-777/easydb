@@ -2,8 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -26,7 +24,8 @@ jobs:
           node-version: 24
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - run: npm --prefix dashboard ci --no-fund --no-audit
-      - run: npx --prefix dashboard playwright-core install --with-deps chromium
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: dashboard
       - run: scripts/test.sh
 
   oldest-rust:
@@ -36,13 +35,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm --prefix dashboard ci --no-fund --no-audit
+      - run: npm --prefix dashboard run build # the tests open the dashboard
       - run: rustup toolchain install 1.89 --profile minimal
       - run: cargo +1.89 test --locked --workspace
 
+  # Looks for dependencies with known vulnerabilities.
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: scripts/audit.sh
+
   # Builds the archive so that it can be tried. It does not publish anything.
   package:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, oldest-rust]
+    if: github.event_name == 'push'
+    needs: [test, oldest-rust, advisories]
     runs-on: ubuntu-22.04 # an older system library, so the program runs on more machines
     timeout-minutes: 30
     steps:
@@ -54,6 +73,7 @@ jobs:
           node-version: 24
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: scripts/release.sh
+      - run: scripts/try-release.sh dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: easydb

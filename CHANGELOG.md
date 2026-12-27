@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0, unreleased
+## 0.1.0-rc.1, release candidate, not published
 
 First version: storage engine, EasyQuery, HTTP API, command line, JavaScript SDK, dashboard and three examples.
 
