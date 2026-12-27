@@ -1,5 +1,6 @@
 // Drives the dashboard in a real browser against the real EasyDB binary.
 // SHOTS=<folder> also saves screenshots of every page.
+// SLOWDOWN=12 makes the browser 12 times slower, which finds tests that do not wait properly.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,13 @@ const cli = (...args) => execFileSync(bin, args, { cwd: dir, encoding: "utf8" })
 let admin, url, browser, page;
 const problems = [];
 
+/** Waits long enough for a busy machine. This changes no expectation. */
+const prepare = async () => {
+  page.setDefaultTimeout(30_000);
+  if (!process.env.SLOWDOWN) return;
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SLOWDOWN) });
+};
 const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }));
 const button = (name) => page.getByRole("button", { name, exact: true });
 const see = (text) => page.getByText(text).first().waitFor();
@@ -30,7 +38,7 @@ before(async () => {
   url = JSON.parse(readFileSync(join(dir, "easydb-data/server.json"), "utf8")).dashboard;
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
-  page.setDefaultTimeout(5000);
+  await prepare();
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(m.text()));
 });
@@ -73,6 +81,7 @@ test("schema, then records", async () => {
     await button("Save column").click();
     await gone(page.getByRole("dialog"));
   }
+  await page.getByRole("row").nth(4).waitFor();
   assert.equal(await page.getByRole("row").count(), 5);
 
   await page.getByRole("tab", { name: "rows" }).click();
@@ -164,9 +173,16 @@ test("pages of records", async () => {
   await page.goto(`${url}/table?c=items`);
   await see("1 to 50 of 120");
   await button("Next page").click();
+  // The page must not jump back a moment after the table was opened.
+  await page.waitForTimeout(500);
+  await see("51 to 100 of 120");
   await button("Next page").click();
   await see("101 to 120 of 120");
   assert.ok(await button("Next page").isDisabled());
+  // Deleting everything on the last page shows the page before it.
+  cli("query", "delete all items where n >= 100");
+  await button("Refresh").click();
+  await see("51 to 100 of 100");
 });
 
 test("playground", async () => {
@@ -183,6 +199,23 @@ test("playground", async () => {
   await shot("playground");
   await button("Show JSON").click();
   await see('"name": "Rahul"');
+});
+
+test("stored HTML is shown as text", async () => {
+  const evil = '<img src=x onerror="window.hacked=1"><script>window.hacked=1</script>';
+  cli("query", `add visitor with name '${evil}'`);
+  await page.goto(`${url}/table?c=visitors`);
+  await see("<img src=x");
+  await page.goto(`${url}/playground`);
+  await page.getByLabel("Query").fill("show visitors");
+  await page.keyboard.press("Enter");
+  await see("<img src=x");
+  assert.equal(await page.locator('img[src="x"]').count(), 0);
+  assert.equal(await page.evaluate(() => window.hacked), undefined);
+  // Even markup that reached the page could not run a script.
+  const policy = (await page.request.get(url)).headers()["content-security-policy"];
+  assert.match(policy, /script-src 'self'( 'sha256-[^']+')+;/);
+  cli("query", "delete all visitors");
 });
 
 test("keys", async () => {
@@ -255,7 +288,7 @@ test("a ready-made table, a new column and a link that signs in", async () => {
   const other = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const main = page;
   page = await other.newPage();
-  page.setDefaultTimeout(5000);
+  await prepare();
   await page.goto(link);
   await see("Data on disk");
   assert.equal(new URL(page.url()).hash, "", "the code must not stay in the address");

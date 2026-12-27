@@ -37,8 +37,8 @@ EasyDB 0.1 has had no outside security review. This page is the maintainers' own
 | Very large or slow requests | Limits on request size, batch size, nesting, record size, rows, read time and requests per key | `api.rs`, `engine/tests/database.rs` |
 | A damaged or crafted backup | Every page, tree, record, schema and index is checked before anything changes. A refused file leaves the data as it was | `engine/tests/regressions.rs` |
 | A backup name that points elsewhere | Only names in EasyDB's own form are accepted | `api.rs` |
-| Stored text that controls the terminal | Control characters are removed from command line tables | `cli.rs` |
-| Other local users read the files | The data folder is mode 0700; data, backups and `server.json` are 0600 on Linux and macOS | `api.rs`, `cli/tests/cli.rs` |
+| Stored text that controls the terminal | Control characters are removed from command line tables | `cli/tests/cli.rs` |
+| Other local users read the files | The data folder is mode 0700; data, backups and `server.json` are 0600 on Linux and macOS | `api.rs` |
 
 ## Known limitations
 

@@ -109,7 +109,8 @@ await db.createCollection("customers", {
   ],
 });
 await db.collection("customers").setField({ name: "city", type: "string" });
-await db.collection("customers").removeField("city"); // needs strict to be off
+await db.collection("customers").setStrict(false);
+await db.collection("customers").removeField("city"); // only while strict is off
 await db.collection("customers").info();
 await db.collections();
 await db.dropCollection("customers");

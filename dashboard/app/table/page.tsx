@@ -57,9 +57,10 @@ function Records({ collection: c, changed }: { collection: Collection; changed: 
   const note = useNote();
 
   useEffect(() => {
+    if (typed.trim() === search) return; // nothing new to look for, so stay on this page
     const t = setTimeout(() => { setSearch(typed.trim()); setOffset(0); }, 250);
     return () => clearTimeout(t);
-  }, [typed]);
+  }, [typed, search]);
 
   const columns = [...c.fields.map((f) => f.name), ...Object.keys(seen).filter((k) => !c.fields.some((f) => f.name === k)), "id"];
   const kind = (name: string): FieldType => {
@@ -86,7 +87,9 @@ function Records({ collection: c, changed }: { collection: Collection; changed: 
       }
       return JSON.stringify(next) === JSON.stringify(old) ? old : next;
     });
-    return { rows: rows.records!, total: total.count!, plan: rows.plan!, ms: rows.ms };
+    // The last rows of the last page may have been deleted.
+    if (!rows.records!.length && offset > 0) setOffset(Math.max(0, Math.ceil(total.count! / SIZE) - 1) * SIZE);
+    return { offset, rows: rows.records!, total: total.count!, plan: rows.plan!, ms: rows.ms };
   }, [c.name, filters, search, sort, offset]);
 
   const refresh = (message?: string) => {
@@ -158,10 +161,10 @@ function Records({ collection: c, changed }: { collection: Collection; changed: 
             </table>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-soft">
-            <span className="tabular-nums">{d.total > 0 && `${offset + 1} to ${offset + d.rows.length} of ${d.total.toLocaleString("en")}. ${d.plan} in ${d.ms} ms. `}Click a value to change it.</span>
+            <span className="tabular-nums">{d.total > 0 && `${d.offset + 1} to ${d.offset + d.rows.length} of ${d.total.toLocaleString("en")}. ${d.plan} in ${d.ms} ms. `}Click a value to change it.</span>
             <span className="flex">
-              <IconButton label="Previous page" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - SIZE))}><ChevronLeft size={16} /></IconButton>
-              <IconButton label="Next page" disabled={offset + d.rows.length >= d.total} onClick={() => setOffset(offset + SIZE)}><ChevronRight size={16} /></IconButton>
+              <IconButton label="Previous page" disabled={page.loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - SIZE))}><ChevronLeft size={16} /></IconButton>
+              <IconButton label="Next page" disabled={page.loading || offset + d.rows.length >= d.total} onClick={() => setOffset(offset + SIZE)}><ChevronRight size={16} /></IconButton>
             </span>
           </div>
         </>

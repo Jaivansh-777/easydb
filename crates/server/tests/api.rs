@@ -879,7 +879,7 @@ fn addresses_name_the_exact_interface() {
 
 #[cfg(unix)]
 #[test]
-fn uploaded_backups_are_private_and_long_paths_are_not_kept() {
+fn files_are_private_and_long_paths_are_not_kept() {
     use std::os::unix::fs::PermissionsExt;
     let r = start();
     let up = r.ok("POST", "/v1/backups/upload", json!("not a backup"));
@@ -889,6 +889,16 @@ fn uploaded_backups_are_private_and_long_paths_are_not_kept() {
         std::fs::metadata(file).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    r.ok("POST", "/v1/backups", Json::Null);
+    let data = r.dir.path().join("data");
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&data), 0o700);
+    for f in ["data.edb", "wal.log", "server.json", "system/data.edb"] {
+        assert_eq!(mode(&data.join(f)), 0o600, "{f}");
+    }
+    for f in std::fs::read_dir(data.join("backups")).unwrap() {
+        assert_eq!(mode(&f.unwrap().path()), 0o600);
+    }
     let res = r.call(
         &r.admin,
         "POST",

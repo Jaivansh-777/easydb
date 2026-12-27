@@ -149,3 +149,29 @@ test("CommonJS gives the same client", async () => {
   const cjs = createRequire(import.meta.url)("../index.cjs");
   assert.equal((await new cjs.EasyDB({ url, apiKey: admin }).status()).status, "running");
 });
+
+/** Each example runs in a new function, against a small database that has what the text assumes. */
+test("every JavaScript example in the documentation runs", async () => {
+  const AsyncFunction = (async () => {}).constructor;
+  const docs = join(import.meta.dirname, "../../..");
+  let ran = 0;
+  for (const file of ["README.md", "docs/JAVASCRIPT_SDK.md", "docs/QUERY_LANGUAGE.md"]) {
+    const blocks = readFileSync(join(docs, file), "utf8").matchAll(/```js\n([\s\S]*?)```/g);
+    for (const [, code] of blocks) {
+      for (const c of await db.collections()) await db.dropCollection(c.name);
+      if (!code.includes("createCollection")) await db.createCollection("customers");
+      await db.createCollection("orders");
+      const customers = db.collection("customers");
+      const c = code.includes("createCollection") ? null : await customers.add({ name: "Rahul", city: "Sirsa", age: 31 });
+      const known = { db, customers, c, input: "Rahul", email: "r@x.in", show: () => {}, EasyDB: class { constructor() { return db; } } };
+      const body = code.replace(/^import .*$/m, "");
+      try {
+        await new AsyncFunction(...Object.keys(known), `{ ${body} }`)(...Object.values(known));
+      } catch (e) {
+        throw new Error(`${file}: ${e.message}\n${code}`, { cause: e });
+      }
+      ran++;
+    }
+  }
+  assert.ok(ran >= 10, `only ${ran} examples found`);
+});
