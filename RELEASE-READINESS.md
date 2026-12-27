@@ -53,7 +53,7 @@ Every fix in the first two groups has a regression test, except where noted. The
 - Keys without `read` could see record counts.
 - An impossible collection name crashed the request that creates a key.
 - Reads waited for a whole backup or check if a commit arrived meanwhile.
-- Uploaded backups had open file permissions, and a failed backup left half a file behind.
+- Uploaded backups had open file permissions, and a failed backup left half a file behind (the second part has no test).
 - The example apps listened on every network interface (checked by hand).
 - Printed addresses used `localhost`, which another local program could answer.
 
