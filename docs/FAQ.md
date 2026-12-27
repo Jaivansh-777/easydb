@@ -10,7 +10,7 @@ No. The [storage engine](STORAGE_ENGINE.md) is part of this project.
 It has the pieces: recovery, backups, limited keys. But it is version 0.1 and has never run in production. For data you cannot afford to lose, use an established database today. If you try EasyDB, make daily backups and test a restore.
 
 **How much data can it hold?**
-It was tested with about 100,000 records. Larger should work, but nobody has measured it.
+It was measured with up to a million small records, about 310 MB. Reads by id and by index stay fast at that size. Anything that has to read a whole collection takes a second or more. [Results](BENCHMARKS.md)
 
 **Does it work on Vercel or other serverless hosting?**
 The database does not: it needs a machine with a disk that stays. Your website can run there and connect to EasyDB on a server through HTTPS.

@@ -15,7 +15,7 @@ export class Refuse extends Error {
 export function connect(variable) {
   const apiKey = process.env[variable];
   if (!apiKey) throw new Error(`${variable} is not set. Run "npm run setup" first`);
-  return new EasyDB({ url: process.env.EASYDB_URL ?? "http://localhost:8081", apiKey });
+  return new EasyDB({ url: process.env.EASYDB_URL ?? "http://127.0.0.1:8081", apiKey });
 }
 
 /** Checks text from a visitor. The database checks types again. */
@@ -81,8 +81,9 @@ export function serve(folder, routes, port) {
       send(500, { error: "Something went wrong. Please try again later" });
     }
   });
-  return new Promise((done) => server.listen(port, () => {
-    console.log(`Open http://localhost:${server.address().port}`);
+  // Only this machine can connect. On a server, put a web server with HTTPS in front.
+  return new Promise((done) => server.listen(port, "127.0.0.1", () => {
+    console.log(`Open http://127.0.0.1:${server.address().port}`);
     done(server);
   }));
 }

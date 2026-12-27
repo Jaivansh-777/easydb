@@ -27,7 +27,7 @@ Build the dashboard first, because it is packed into the program. Without it, Ea
 
 ## Update
 
-Stop EasyDB, make a backup, pull the new source, then repeat the steps above. Read [CHANGELOG.md](../CHANGELOG.md) first: before 1.0 the file format can change.
+Make a backup, stop EasyDB, get the new source, then repeat the steps above. Read [CHANGELOG.md](../CHANGELOG.md) first: before 1.0 the file format can change.
 
 ## Remove
 

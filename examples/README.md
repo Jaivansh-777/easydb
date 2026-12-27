@@ -15,9 +15,9 @@ Start EasyDB in its own folder. If you have no admin key, run `easydb keys creat
 ```sh
 npm install
 EASYDB_ADMIN_KEY=edb_... npm run setup
-npm run agency-site          # http://localhost:3001
-npm run restaurant-booking   # http://localhost:3002
-npm run gym-members          # http://localhost:3003, password in .env
+npm run agency-site          # http://127.0.0.1:3001
+npm run restaurant-booking   # http://127.0.0.1:3002
+npm run gym-members          # http://127.0.0.1:3003, password in .env
 ```
 
 `setup` creates the collections, some sample content and the three keys, and writes them to `.env`. See the leads and bookings arrive in the dashboard.

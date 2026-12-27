@@ -7,10 +7,10 @@ Run EasyDB on the same machine as your website and leave the default address, `1
 To open the dashboard from your own computer, use an SSH tunnel:
 
 ```sh
-ssh -L 8080:localhost:8080 you@your-server
+ssh -L 8080:127.0.0.1:8080 you@your-server
 ```
 
-Then visit <http://localhost:8080>.
+Then visit <http://127.0.0.1:8080>.
 
 ## Keep it running with systemd
 

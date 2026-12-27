@@ -4,7 +4,7 @@ import { EasyDB } from "@easydb/client";
 import { randomBytes } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 
-const url = process.env.EASYDB_URL ?? "http://localhost:8081";
+const url = process.env.EASYDB_URL ?? "http://127.0.0.1:8081";
 const apiKey = process.env.EASYDB_ADMIN_KEY;
 const target = new URL(process.env.EXAMPLES_ENV ?? ".env", import.meta.url);
 if (!apiKey) throw new Error("Set EASYDB_ADMIN_KEY to the admin key that 'easydb init' printed");

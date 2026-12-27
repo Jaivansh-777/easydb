@@ -203,3 +203,21 @@ fn open_creates_starts_and_signs_in() {
     assert_ne!(again[1], shop[1]);
     assert_eq!(ok(&d.join("shop"), &["query", "count orders"]).trim(), "1");
 }
+
+/// Anyone who fills in a form decides what is stored, but not what an admin's terminal does.
+#[test]
+fn stored_text_cannot_control_the_terminal() {
+    let dir = setup();
+    let d = dir.path();
+    ok(
+        d,
+        &[
+            "query",
+            "add lead with name \"\u{1b}[2J\u{1b}]0;x\u{7}evil\u{9b}31m\"",
+        ],
+    );
+    let out = ok(d, &["query", "show leads"]);
+    assert!(out.contains("evil"), "{out}");
+    let bad = |c: char| c.is_control() && c != '\n';
+    assert!(!out.contains(bad), "{out:?}");
+}

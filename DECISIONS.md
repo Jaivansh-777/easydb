@@ -17,3 +17,7 @@ Each entry gives the choice, the reason and the cost.
 13. **The dashboard is built into the program.** One file to install, and no separate web server.
 14. **Next.js static export.** The brief asked for Next.js; the export needs no Node on the server.
 15. **Dates are a real type.** They sort and compare correctly. JSON has no dates, so they are sent as `{"$date": "..."}` and returned as ISO text.
+16. **Pages are checked when they are read, not only their checksum.** A checksum can be right on a page that EasyDB did not write, for example in a crafted backup. Checking once, on reading from disk, keeps the rest of the code simple and fast.
+17. **The log and the data file carry the same id.** Mixing files from two copies is refused. Before, it could combine two databases without a word.
+18. **MIT license.** Short, well known, and compatible with every dependency. Apache-2.0 would add a patent grant; it can be offered as a second choice later, but only while all contributors agree.
+19. **EasyDB prints 127.0.0.1, not localhost.** `localhost` can also mean `::1`, where another program could be waiting for a key.

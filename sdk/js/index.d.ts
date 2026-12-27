@@ -1,5 +1,5 @@
 export interface EasyDBOptions {
-  /** Where the API runs, for example `http://localhost:8081`. */
+  /** Where the API runs, for example `http://127.0.0.1:8081`. */
   url: string;
   apiKey: string;
   /** Milliseconds to wait for an answer. Default 15000. */

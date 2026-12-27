@@ -30,7 +30,7 @@ A contact form with the first key can add leads and nothing else. If its server 
 
 `*` stands for every collection. Only admin keys can manage collections, keys, settings and backups.
 
-One thing a `create` key can learn: if a field is unique, adding a value that exists is refused. Leave `unique` off if that is a secret.
+A key also sees the schema of its collections, but the number of records only with `read`. One thing a `create` key can learn: if a field is unique, adding a value that exists is refused. Leave `unique` off if that is a secret.
 
 Revoke a key in the dashboard or with `easydb keys revoke <id>`. It stops working at once.
 
@@ -40,7 +40,7 @@ Revoke a key in the dashboard or with `easydb keys revoke <id>`. It stops workin
 - Checks rights on the server for every request.
 - Refuses admin keys that arrive from a web page.
 - Blocks browsers on other sites unless you allow their address in Settings.
-- Limits requests per key, wrong keys per address, request size and query time.
+- Limits requests per key, wrong keys per address, request size and how long a read may take.
 - Sends parameters as values, never as query text.
 - Hides internal errors from callers and writes them to the log.
 - Records changes to keys, collections, settings and backups with time and name.
@@ -61,4 +61,4 @@ It is possible for data that is public anyway, such as a product list. Create a 
 
 ## Not covered yet
 
-No outside security review, no encryption of files, no two-step sign-in and no separate dashboard users.
+No outside security review, no encryption of files, no two-step sign-in and no separate dashboard users. The [threat model](THREAT_MODEL.md) lists every known limitation and what each protection is tested by.

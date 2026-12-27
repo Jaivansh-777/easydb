@@ -9,3 +9,8 @@ easydb-data
 *.tgz
 *.tsbuildinfo
 next-env.d.ts
+/dist
+*.edb
+*.easydb
+server.json
+easydb-bench-*

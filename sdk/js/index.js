@@ -52,7 +52,7 @@ export class EasyDB {
   #fetch;
 
   constructor({ url, apiKey, timeout = 15_000, fetch = globalThis.fetch } = {}) {
-    if (!url || !/^https?:\/\//.test(url)) throw bad('url is needed, for example "http://localhost:8081"');
+    if (!url || !/^https?:\/\//.test(url)) throw bad('url is needed, for example "http://127.0.0.1:8081"');
     if (!apiKey) throw bad("apiKey is needed. Create one in the dashboard or with: easydb keys create");
     if (!(timeout > 0)) throw bad("timeout must be a number of milliseconds above zero");
     if (typeof fetch !== "function") throw bad("This JavaScript runtime has no fetch. Use Node 18 or newer");

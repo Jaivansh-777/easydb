@@ -280,7 +280,7 @@ fn run(n: usize, base: &Path) {
         index / records
     );
 
-    let check = timed(|| drop(db.check().unwrap()));
+    let check = timed(|| assert!(db.check().is_ok()));
     println!("Full integrity check: {:.1} ms.", check.as_secs_f64() * 1e3);
     let copy = dir.path().join("copy.easydb");
     let backup = timed(|| db.backup(&copy).unwrap());

@@ -6,6 +6,8 @@ Nothing here exists yet. The order is a proposal.
 
 - Power-loss testing with a device that drops unsynced writes
 - Tests on macOS and Windows
+- A time limit for changes, not only for reads
+- Limits on open connections and slow clients
 - Ready-made downloads and an npm release under a final name
 - An outside security review
 - A stable file format with an upgrade path

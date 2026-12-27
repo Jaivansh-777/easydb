@@ -51,7 +51,7 @@ npm install ./path/to/easydb/sdk/js
 ```js
 import { EasyDB } from "@easydb/client";
 
-const db = new EasyDB({ url: "http://localhost:8081", apiKey: process.env.EASYDB_API_KEY });
+const db = new EasyDB({ url: "http://127.0.0.1:8081", apiKey: process.env.EASYDB_API_KEY });
 const customers = db.collection("customers");
 
 const rahul = await customers.add({ name: "Rahul", city: "Sirsa" });
@@ -79,7 +79,9 @@ Use it on your server, never inside a web page. [How to keep keys safe](docs/SEC
 
 - One server, one process. No replication and no automatic failover.
 - One write transaction at a time. Reads run together with a writer, but a long read delays the moment a commit finishes.
-- A query that sorts without an index loads all matches into memory. Restoring a backup loads the whole file into memory.
+- A query that sorts without an index, and an update or delete by filter, load all matches into memory. Restoring a backup loads the whole file into memory.
+- Changes have no time limit. Only reads do. Adding or changing a field of a large collection loads it into memory and holds up other writes: 16 seconds for a million records in our test.
+- Recovery after power loss is tested by [simulation](docs/STORAGE_ENGINE.md#what-the-evidence-is), not on real hardware.
 - One record can be 4 MB at most. Store files somewhere else.
 - No joins, sums or full-text ranking.
 - No built-in HTTPS or encryption of the data file. See [self-hosting](docs/SELF_HOSTING.md).
@@ -97,10 +99,10 @@ On a laptop with an SSD and 100,000 records, a read by id took about 0.002 ms in
 - [Query language](docs/QUERY_LANGUAGE.md)
 - [JavaScript SDK](docs/JAVASCRIPT_SDK.md)
 - [Self-hosting](docs/SELF_HOSTING.md)
-- [Security guide](docs/SECURITY.md)
+- [Security guide](docs/SECURITY.md) and [threat model](docs/THREAT_MODEL.md)
 - [Storage engine](docs/STORAGE_ENGINE.md)
 - [Questions](docs/FAQ.md)
 - [Three example apps](examples/README.md)
 - [Architecture](ARCHITECTURE.md), [decisions](DECISIONS.md) and [roadmap](ROADMAP.md)
 
-[Contributions](CONTRIBUTING.md) are welcome. MIT license.
+[Contributions](CONTRIBUTING.md) are welcome. [RELEASE-READINESS.md](RELEASE-READINESS.md) has the state of the latest review. [MIT license](LICENSE).

@@ -17,7 +17,7 @@ export default function Docs() {
   const code = `import { EasyDB } from "@easydb/client";
 
 const db = new EasyDB({
-  url: "http://localhost:8081",
+  url: "http://127.0.0.1:8081",
   apiKey: process.env.EASYDB_API_KEY,
 });
 
