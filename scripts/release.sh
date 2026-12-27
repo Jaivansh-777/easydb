@@ -4,6 +4,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 scripts/check-files.sh
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Commit your changes first, so that the archive matches a commit." >&2
+  exit 1
+fi
 npm --prefix dashboard ci --no-fund --no-audit
 npm --prefix dashboard run build
 
@@ -17,7 +21,8 @@ version=$(target/dist/release/easydb version | cut -d' ' -f2)
 name="easydb-$version-$(rustc --print host-tuple)"
 rm -rf "dist/$name" "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"
 mkdir -p "dist/$name"
-cp target/dist/release/easydb README.md LICENSE CHANGELOG.md SECURITY.md "dist/$name/"
+git archive HEAD ./*.md LICENSE docs examples sdk/js | tar -xf - -C "dist/$name"
+cp target/dist/release/easydb "dist/$name/"
 strip "dist/$name/easydb"
 node scripts/licenses.mjs > "dist/$name/THIRD_PARTY_LICENSES.txt"
 

@@ -16,7 +16,7 @@ For maintainers. Nothing here publishes by itself: the last step is yours.
    scripts/release.sh
    ```
 
-   It creates `dist/easydb-<version>-<platform>.tar.gz` and a `.sha256` file. The archive holds the program with the dashboard inside, the license, and the licenses of everything built into it. The script stops if it finds a database, a key or the path of your home folder.
+   It creates `dist/easydb-<version>-<platform>.tar.gz` and a `.sha256` file. The archive holds the program with the dashboard inside, the guides, the JavaScript SDK, the examples, the license, and the licenses of everything built into it. The script stops if it finds a database, a key or the path of your home folder.
 
 5. Try the archive in an empty folder, on a machine without the source if possible:
 

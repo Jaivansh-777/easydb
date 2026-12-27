@@ -80,7 +80,7 @@ class EasyDB {
         const hint = method === "GET" ? undefined : "A change may still have been saved";
         throw new EasyDBError(`EasyDB did not answer within ${this.#timeout} ms`, { code: "CLIENT_TIMEOUT", hint, cause });
       }
-      throw new EasyDBError(`Cannot reach EasyDB at ${this.#url}`, { code: "CONNECTION_FAILED", hint: "Is it running? Start it with: easydb start", cause });
+      throw new EasyDBError(`Cannot reach EasyDB at ${this.#url}`, { code: "CONNECTION_FAILED", hint: "Is it running, and is this the API address that 'easydb status' shows?", cause });
     }
     let json;
     try {

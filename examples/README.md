@@ -20,6 +20,8 @@ npm run restaurant-booking   # http://127.0.0.1:3002
 npm run gym-members          # http://127.0.0.1:3003, password in .env
 ```
 
+If `easydb status` shows another API address than `http://127.0.0.1:8081`, put `EASYDB_URL=<address>` in front of `npm run setup` as well.
+
 `setup` creates the collections, some sample content and the three keys, and writes them to `.env`. See the leads and bookings arrive in the dashboard.
 
 `npm test` runs all three against a temporary database. Build EasyDB first with `cargo build`.

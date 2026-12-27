@@ -24,6 +24,8 @@ const db = new EasyDB({
 });
 ```
 
+The address is the one that `easydb status` shows as **API**. It is port 8081 unless that was taken when the database was created.
+
 ## Records
 
 ```js

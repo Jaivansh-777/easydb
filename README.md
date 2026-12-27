@@ -17,7 +17,7 @@ It is one program with its own storage engine, written in Rust. It does not run 
 
 ## Quick start
 
-You need a recent [Rust](https://rustup.rs) (1.89 at least; tested with 1.99) and Node 22 or newer. There are no ready-made downloads yet.
+You need a recent [Rust](https://rustup.rs) (1.89 at least; tested with 1.99) and Node 22 or newer. There are no ready-made downloads yet. [Other ways and updates](docs/INSTALLATION.md).
 
 ```sh
 npm --prefix dashboard ci && npm --prefix dashboard run build
@@ -60,7 +60,9 @@ await customers.find(rahul.id).update({ city: "Hisar" });
 await customers.find(rahul.id).delete();
 ```
 
-Use it on your server, never inside a web page. [How to keep keys safe](docs/SECURITY.md).
+The address is the one that `easydb status` shows as **API**. It is port 8081 unless that was taken when the database was created.
+
+Use the SDK on your server, never inside a web page. [How to keep keys safe](docs/SECURITY.md).
 
 ## What works today
 
@@ -80,7 +82,7 @@ Use it on your server, never inside a web page. [How to keep keys safe](docs/SEC
 - One server, one process. No replication and no automatic failover.
 - One write transaction at a time. Reads run together with a writer, but a long read delays the moment a commit finishes.
 - A query that sorts without an index, and an update or delete by filter, load all matches into memory. Restoring a backup loads the whole file into memory.
-- Changes have no time limit. Only reads do. Adding or changing a field of a large collection loads it into memory and holds up other writes: 16 seconds for a million records in our test.
+- Changes have no time limit. Only reads do. Adding or changing a field of a large collection loads it into memory and holds up other writes: 16 to 34 seconds for a million records in our tests.
 - Recovery after power loss is tested by [simulation](docs/STORAGE_ENGINE.md#what-the-evidence-is), not on real hardware.
 - One record can be 4 MB at most. Store files somewhere else.
 - No joins, sums or full-text ranking.
@@ -90,7 +92,7 @@ Use it on your server, never inside a web page. [How to keep keys safe](docs/SEC
 
 ## Speed
 
-On a laptop with an SSD and 100,000 records, a read by id took about 0.002 ms inside the engine, and a saved single insert about 0.7 ms. [Method and all results](docs/BENCHMARKS.md).
+On a busy laptop with an SSD and 100,000 records, half of all reads by id took 0.004 ms or less inside the engine, a search without an index about 60 ms, and saving one record usually 1 to 2 ms because it waits for the disk. HTTP adds to that and was not measured. [Method and all results, up to a million records](docs/BENCHMARKS.md).
 
 ## Learn more
 
