@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-labelledby="title desc">
+<title id="title">Tree organisation</title>
+<desc id="desc">The catalog tree at page 1 names each collection and points to one record tree and one tree for each index. Index entries hold a record id, which is looked up in the record tree.</desc>
+<style>
+  .bg { fill: #123f7a } .grid { fill: none; stroke: #ffffff; stroke-opacity: 0.07 }
+  .group { fill: #0f376c; stroke: #ffffff; stroke-opacity: 0.55 } .inner { fill: #0c2e5c; stroke: #ffffff; stroke-opacity: 0.55 }
+  .box { fill: #174b8f; stroke: #ffffff } .strong { fill: #ffffff; stroke: #ffffff } .soft { fill: #123f7a; stroke: #ffffff; stroke-dasharray: 4 3 }
+  .line { fill: none; stroke: #ffffff } .head { fill: #ffffff } .rule { stroke: #ffffff; stroke-opacity: 0.55 }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #ffffff }
+  .t { font-weight: 600; font-size: 13px } .g { font-weight: 600 } .n { font-size: 11.5px }
+  .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px }
+  .strong-t { fill: #0c2e5c } .halo { stroke: #123f7a; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round }
+</style>
+<defs>
+<marker id="head" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<marker id="back" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<pattern id="paper" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0 L0 0 L0 20" class="grid"/></pattern>
+</defs>
+<rect width="880" height="560" class="bg"/>
+<rect width="880" height="560" fill="url(#paper)"/>
+<rect x="20" y="16" width="840" height="120" rx="4" class="group"/>
+<text x="32" y="35" class="g" text-anchor="start">Catalog tree, root always at page 1</text>
+<rect x="40" y="48" width="380" height="72" rx="3" class="box"/>
+<text x="52" y="73" class="t" text-anchor="start">Key: customers</text>
+<text x="52" y="89" class="" text-anchor="start">Value: record count, strict flag, fields,</text>
+<text x="52" y="105" class="" text-anchor="start">root of the records, root of each index</text>
+<rect x="440" y="48" width="400" height="72" rx="3" class="box"/>
+<text x="452" y="81" class="t" text-anchor="start">Key: orders</text>
+<text x="452" y="97" class="" text-anchor="start">One entry for each collection</text>
+<rect x="20" y="190" width="410" height="352" rx="4" class="group"/>
+<text x="32" y="209" class="g" text-anchor="start">Record tree of customers</text>
+<rect x="120" y="224" width="210" height="46" rx="3" class="box"/>
+<text x="132" y="244" class="t" text-anchor="start">Internal page</text>
+<text x="132" y="260" class="" text-anchor="start">Keys that lead to children</text>
+<path d="M225 120 L225 224" class="line" marker-end="url(#head)"/>
+<text x="233" y="168" class="n halo" text-anchor="start">root page</text>
+<rect x="40" y="326" width="116" height="56" rx="3" class="box"/>
+<text x="52" y="343" class="t" text-anchor="start">Leaf</text>
+<text x="52" y="359" class="" text-anchor="start">id: record</text>
+<text x="52" y="375" class="" text-anchor="start">id: record</text>
+<rect x="167" y="326" width="116" height="56" rx="3" class="box"/>
+<text x="179" y="343" class="t" text-anchor="start">Leaf</text>
+<text x="179" y="359" class="" text-anchor="start">id: record</text>
+<text x="179" y="375" class="" text-anchor="start">id: large</text>
+<rect x="294" y="326" width="116" height="56" rx="3" class="box"/>
+<text x="306" y="343" class="t" text-anchor="start">Leaf</text>
+<text x="306" y="359" class="" text-anchor="start">id: record</text>
+<text x="306" y="375" class="" text-anchor="start">id: record</text>
+<path d="M160 270 L98 326" class="line" marker-end="url(#head)"/>
+<path d="M225 270 L225 326" class="line" marker-end="url(#head)"/>
+<path d="M290 270 L352 326" class="line" marker-end="url(#head)"/>
+<rect x="40" y="440" width="160" height="46" rx="3" class="box"/>
+<text x="52" y="460" class="t" text-anchor="start">Overflow page</text>
+<text x="52" y="476" class="" text-anchor="start">Up to 8,176 bytes</text>
+<rect x="244" y="440" width="160" height="46" rx="3" class="box"/>
+<text x="256" y="460" class="t" text-anchor="start">Overflow page</text>
+<text x="256" y="476" class="" text-anchor="start">The rest of the value</text>
+<path d="M190 382 L190 411 L120 411 L120 440" class="line" marker-end="url(#head)"/>
+<text x="198" y="415" class="n halo" text-anchor="start">value over 1,800 bytes</text>
+<path d="M200 463 L244 463" class="line" marker-end="url(#head)"/>
+<text x="40" y="514" class="n" text-anchor="start">Leaves are not linked. A scan walks down from the root.</text>
+<rect x="450" y="190" width="410" height="352" rx="4" class="group"/>
+<text x="462" y="209" class="g" text-anchor="start">Index tree on city</text>
+<rect x="550" y="224" width="210" height="46" rx="3" class="box"/>
+<text x="562" y="244" class="t" text-anchor="start">Internal page</text>
+<text x="562" y="260" class="" text-anchor="start">Keys that lead to children</text>
+<path d="M380 120 L380 160 L655 160 L655 224" class="line" marker-end="url(#head)"/>
+<text x="663" y="184" class="n halo" text-anchor="start">root page</text>
+<rect x="470" y="326" width="175" height="72" rx="3" class="box"/>
+<text x="482" y="351" class="t" text-anchor="start">Leaf</text>
+<text x="482" y="367" class="" text-anchor="start">"Hisar" + id</text>
+<text x="482" y="383" class="" text-anchor="start">"Hisar" + id</text>
+<rect x="665" y="326" width="175" height="72" rx="3" class="box"/>
+<text x="677" y="351" class="t" text-anchor="start">Leaf</text>
+<text x="677" y="367" class="" text-anchor="start">"Rohtak" + id</text>
+<text x="677" y="383" class="" text-anchor="start">"Sirsa" + id</text>
+<path d="M610 270 L557 326" class="line" marker-end="url(#head)"/>
+<path d="M700 270 L752 326" class="line" marker-end="url(#head)"/>
+<text x="470" y="430" class="n" text-anchor="start">An entry is one key without a value:</text>
+<rect x="470" y="442" width="60" height="44" rx="0" class="box"/>
+<text x="500" y="462" class="m" text-anchor="middle">type</text>
+<text x="500" y="477" class="n" text-anchor="middle">1 byte</text>
+<rect x="530" y="442" width="160" height="44" rx="0" class="box"/>
+<text x="610" y="462" class="m" text-anchor="middle">value</text>
+<text x="610" y="477" class="n" text-anchor="middle">sorts as bytes</text>
+<rect x="690" y="442" width="150" height="44" rx="0" class="box"/>
+<text x="765" y="462" class="m" text-anchor="middle">record id</text>
+<text x="765" y="477" class="n" text-anchor="middle">text</text>
+<text x="470" y="512" class="n" text-anchor="start">Order: empty, false, true, numbers, dates, text.</text>
+<text x="470" y="530" class="n" text-anchor="start">The id then finds the record in the record tree.</text>
+</svg>

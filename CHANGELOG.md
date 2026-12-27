@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-rc.1, release candidate, not published
+## 0.1.0-rc.1, release candidate
 
 First version: storage engine, EasyQuery, HTTP API, command line, JavaScript SDK, dashboard and three examples.
 
@@ -26,7 +26,7 @@ Access and settings:
 - Uploaded backups were readable by other users if copied out of the data folder. A backup that could not be written completely was left behind.
 - The example apps listened on every network interface.
 
-Added: simulated power cuts and disk errors in the tests, benchmarks from 1,000 to 1,000,000 records, a threat model, CI and a release script.
+Added: simulated power cuts and disk errors in the tests, benchmarks from 1,000 to 1,000,000 records, a security model, CI and a release script. The architecture is described in `docs/architecture`, with diagrams.
 
 The file format gained an id that links the log to the data file. Databases from earlier builds open as before.
 

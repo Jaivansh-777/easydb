@@ -61,4 +61,4 @@ It is possible for data that is public anyway, such as a product list. Create a 
 
 ## Not covered yet
 
-No outside security review, no encryption of files, no two-step sign-in and no separate dashboard users. The [threat model](THREAT_MODEL.md) lists every known limitation and what each protection is tested by.
+No outside security review, no encryption of files, no two-step sign-in and no separate dashboard users. The [security model](architecture/SECURITY_MODEL.md) lists every known limitation and what each protection is tested by.

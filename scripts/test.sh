@@ -4,6 +4,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 scripts/check-files.sh
+node scripts/diagrams.mjs --check
+node scripts/check-links.mjs
 npm --prefix dashboard ci --no-fund --no-audit
 npm --prefix sdk/js ci --no-fund --no-audit
 npm --prefix examples ci --no-fund --no-audit

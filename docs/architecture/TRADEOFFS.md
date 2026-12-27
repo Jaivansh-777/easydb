@@ -1,6 +1,23 @@
-# Decisions
+# Trade-offs
 
-Each entry gives the choice, the reason and the cost.
+The design decisions of EasyDB, with the reason for each and what it costs.
+
+## In short
+
+EasyDB is built for one small server with one app or a few. Where simple and fast were in conflict, simple won:
+
+| Choice | Alternative | Why not | What it costs |
+| --- | --- | --- | --- |
+| Whole pages in the log | A log of logical changes | Recovery would need undo or careful ordering, and could not repair a torn page | Several 8 KB pages for a small change |
+| One writer | Many writers with locks or conflict checks | Deadlocks or retries that every app must handle | Writes do not use more than one core |
+| Readers share a lock with publishing | Several versions of each page | Needs cleanup of old versions and more bookkeeping | A slow read can delay a commit, and new reads behind it |
+| Rules choose the index | A cost-based optimiser with statistics | Hard to predict and to test | Sometimes the wrong index |
+| B+ trees updated in place | A log-structured merge tree | Needs background merging, and reads look in several places | More random writes at a checkpoint |
+| One file format of our own | Building on an existing engine | The project exists to implement one | Far less proven than any established database |
+
+The last row matters most. For data you cannot afford to lose, an established database is the better choice today.
+
+## Decisions
 
 1. **Whole pages in the log.** Recovery is a plain copy and repairs half-written pages. Cost: a small change writes several 8 KB pages.
 2. **One writer at a time.** Transactions are serializable without conflicts or retries. Cost: write speed does not grow with more threads.

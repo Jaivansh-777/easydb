@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" width="880" height="640" role="img" aria-labelledby="title desc">
+<title id="title">Runtime and deployment</title>
+<desc id="desc">All programs run on one machine by default. The easydb server process listens on two loopback ports. Clients on other machines need a reverse proxy that you run.</desc>
+<style>
+  .bg { fill: #123f7a } .grid { fill: none; stroke: #ffffff; stroke-opacity: 0.07 }
+  .group { fill: #0f376c; stroke: #ffffff; stroke-opacity: 0.55 } .inner { fill: #0c2e5c; stroke: #ffffff; stroke-opacity: 0.55 }
+  .box { fill: #174b8f; stroke: #ffffff } .strong { fill: #ffffff; stroke: #ffffff } .soft { fill: #123f7a; stroke: #ffffff; stroke-dasharray: 4 3 }
+  .line { fill: none; stroke: #ffffff } .head { fill: #ffffff } .rule { stroke: #ffffff; stroke-opacity: 0.55 }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #ffffff }
+  .t { font-weight: 600; font-size: 13px } .g { font-weight: 600 } .n { font-size: 11.5px }
+  .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px }
+  .strong-t { fill: #0c2e5c } .halo { stroke: #123f7a; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round }
+</style>
+<defs>
+<marker id="head" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<marker id="back" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<pattern id="paper" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0 L0 0 L0 20" class="grid"/></pattern>
+</defs>
+<rect width="880" height="640" class="bg"/>
+<rect width="880" height="640" fill="url(#paper)"/>
+<rect x="20" y="16" width="660" height="604" rx="4" class="group"/>
+<text x="32" y="35" class="g" text-anchor="start">One machine</text>
+<rect x="40" y="48" width="180" height="74" rx="3" class="box"/>
+<text x="52" y="74" class="t" text-anchor="start">Browser</text>
+<text x="52" y="90" class="" text-anchor="start">Dashboard pages and</text>
+<text x="52" y="106" class="" text-anchor="start">session cookie</text>
+<rect x="260" y="48" width="180" height="74" rx="3" class="box"/>
+<text x="272" y="74" class="t" text-anchor="start">Your server process</text>
+<text x="272" y="90" class="" text-anchor="start">Holds the API key,</text>
+<text x="272" y="106" class="" text-anchor="start">uses the SDK</text>
+<rect x="480" y="48" width="180" height="74" rx="3" class="box"/>
+<text x="492" y="74" class="t" text-anchor="start">easydb command</text>
+<text x="492" y="90" class="" text-anchor="start">One short process for</text>
+<text x="492" y="106" class="" text-anchor="start">each command</text>
+<rect x="40" y="196" width="620" height="210" rx="4" class="inner"/>
+<text x="52" y="215" class="g" text-anchor="start">easydb server process</text>
+<rect x="60" y="228" width="180" height="58" rx="3" class="box"/>
+<text x="72" y="254" class="t" text-anchor="start">Port 8080, dashboard</text>
+<text x="72" y="270" class="" text-anchor="start">127.0.0.1 by default</text>
+<rect x="270" y="228" width="180" height="58" rx="3" class="box"/>
+<text x="282" y="254" class="t" text-anchor="start">Port 8081, API</text>
+<text x="282" y="270" class="" text-anchor="start">127.0.0.1 by default</text>
+<rect x="60" y="328" width="390" height="62" rx="3" class="box"/>
+<text x="72" y="348" class="t" text-anchor="start">Tokio</text>
+<text x="72" y="364" class="" text-anchor="start">Network threads for HTTP, a pool of blocking threads for</text>
+<text x="72" y="380" class="" text-anchor="start">database work</text>
+<path d="M200 122 L200 228" class="line" marker-end="url(#head)"/>
+<text x="208" y="160" class="n halo" text-anchor="start">HTTP, cookie</text>
+<path d="M310 122 L310 228" class="line" marker-end="url(#head)"/>
+<text x="318" y="160" class="n halo" text-anchor="start">HTTP, API key</text>
+<path d="M500 122 L500 212 L420 212 L420 228" class="line" marker-end="url(#head)"/>
+<text x="508" y="160" class="n halo" text-anchor="start">HTTP, local token</text>
+<path d="M150 286 L150 328" class="line" marker-end="url(#head)"/>
+<path d="M360 286 L360 328" class="line" marker-end="url(#head)"/>
+<rect x="480" y="328" width="160" height="62" rx="3" class="box"/>
+<text x="492" y="348" class="t" text-anchor="start">Two databases</text>
+<text x="492" y="364" class="" text-anchor="start">Main and system,</text>
+<text x="492" y="380" class="" text-anchor="start">in this process</text>
+<path d="M450 359 L480 359" class="line" marker-end="url(#head)"/>
+<rect x="40" y="458" width="620" height="146" rx="4" class="inner"/>
+<text x="52" y="477" class="g" text-anchor="start">easydb-data, readable by its owner only</text>
+<rect x="60" y="490" width="180" height="58" rx="3" class="box"/>
+<text x="72" y="508" class="t" text-anchor="start">lock</text>
+<text x="72" y="524" class="" text-anchor="start">Held while a process has</text>
+<text x="72" y="540" class="" text-anchor="start">the database open</text>
+<rect x="260" y="490" width="180" height="58" rx="3" class="box"/>
+<text x="272" y="508" class="t" text-anchor="start">data.edb, wal.log</text>
+<text x="272" y="524" class="" text-anchor="start">And system/ with its own</text>
+<text x="272" y="540" class="" text-anchor="start">pair</text>
+<rect x="460" y="490" width="180" height="58" rx="3" class="box"/>
+<text x="472" y="508" class="t" text-anchor="start">server.json</text>
+<text x="472" y="524" class="" text-anchor="start">Addresses and the local</text>
+<text x="472" y="540" class="" text-anchor="start">token, while running</text>
+<path d="M560 390 L560 432 L350 432 L350 490" class="line" marker-end="url(#head)"/>
+<text x="440" y="427" class="n halo" text-anchor="start">read, write, sync</text>
+<path d="M640 122 L640 180 L670 180 L670 519 L640 519" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="60" y="582" class="n" text-anchor="start">Without a running server, the command takes the lock and opens the files itself.</text>
+<rect x="710" y="16" width="150" height="122" rx="4" class="group"/>
+<text x="722" y="35" class="g" text-anchor="start">Another machine</text>
+<rect x="722" y="48" width="126" height="74" rx="3" class="box"/>
+<text x="734" y="74" class="t" text-anchor="start">Client</text>
+<text x="734" y="90" class="" text-anchor="start">Must not reach</text>
+<text x="734" y="106" class="" text-anchor="start">EasyDB directly</text>
+<rect x="722" y="214" width="126" height="90" rx="3" class="soft"/>
+<text x="734" y="240" class="t" text-anchor="start">Reverse proxy</text>
+<text x="734" y="256" class="" text-anchor="start">HTTPS, timeouts,</text>
+<text x="734" y="272" class="" text-anchor="start">connection limits.</text>
+<text x="734" y="288" class="" text-anchor="start">Yours, optional</text>
+<path d="M785 122 L785 214" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="793" y="170" class="n halo" text-anchor="start">HTTPS</text>
+<path d="M722 259 L450 259" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="500" y="252" class="n halo" text-anchor="start">HTTP, API key</text>
+<text x="722" y="324" class="n" text-anchor="start">On this machine or</text>
+<text x="722" y="340" class="n" text-anchor="start">a private network</text>
+</svg>

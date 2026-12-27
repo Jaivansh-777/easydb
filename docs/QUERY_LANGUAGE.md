@@ -53,7 +53,7 @@ show orders sorted by total descending, name
 show orders sorted by total limit 20 offset 40
 ```
 
-Without a sort, records come in the order they were added, unless you chose their ids or a range of an index answers the query.
+Without a sort, records come in the order of their ids. That is the order in which they were added, unless you chose the ids.
 
 ## Add
 

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 806" width="880" height="806" role="img" aria-labelledby="title desc">
+<title id="title">Write path</title>
+<desc id="desc">Nine steps from an HTTP request to the reply. The commit is durable after the log is synced in step six. Failures before that leave no change.</desc>
+<style>
+  .bg { fill: #123f7a } .grid { fill: none; stroke: #ffffff; stroke-opacity: 0.07 }
+  .group { fill: #0f376c; stroke: #ffffff; stroke-opacity: 0.55 } .inner { fill: #0c2e5c; stroke: #ffffff; stroke-opacity: 0.55 }
+  .box { fill: #174b8f; stroke: #ffffff } .strong { fill: #ffffff; stroke: #ffffff } .soft { fill: #123f7a; stroke: #ffffff; stroke-dasharray: 4 3 }
+  .line { fill: none; stroke: #ffffff } .head { fill: #ffffff } .rule { stroke: #ffffff; stroke-opacity: 0.55 }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #ffffff }
+  .t { font-weight: 600; font-size: 13px } .g { font-weight: 600 } .n { font-size: 11.5px }
+  .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px }
+  .strong-t { fill: #0c2e5c } .halo { stroke: #123f7a; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round }
+</style>
+<defs>
+<marker id="head" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<marker id="back" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<pattern id="paper" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0 L0 0 L0 20" class="grid"/></pattern>
+</defs>
+<rect width="880" height="806" class="bg"/>
+<rect width="880" height="806" fill="url(#paper)"/>
+<text x="40" y="28" class="g" text-anchor="start">Step</text>
+<text x="560" y="28" class="g" text-anchor="start">If it fails here</text>
+<rect x="40" y="42" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="66" class="t" text-anchor="start">1  Receive</text>
+<text x="52" y="82" class="" text-anchor="start">Find the key, check rate and size limits, parse JSON</text>
+<path d="M480 69 L552 69" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="73" class="" text-anchor="start">Error 4xx. Nothing was changed.</text>
+<path d="M260 96 L260 124" class="line" marker-end="url(#head)"/>
+<rect x="40" y="124" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="148" class="t" text-anchor="start">2  Build and authorise the statement</text>
+<text x="52" y="164" class="" text-anchor="start">EasyQuery text or structured JSON becomes a Statement</text>
+<path d="M480 151 L552 151" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="155" class="" text-anchor="start">Error 400 or 403. Nothing was changed.</text>
+<path d="M260 178 L260 206" class="line" marker-end="url(#head)"/>
+<rect x="40" y="206" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="230" class="t" text-anchor="start">3  Take the writer lock</text>
+<text x="52" y="246" class="" text-anchor="start">One write transaction exists at a time</text>
+<path d="M480 233 L552 233" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="229" class="" text-anchor="start">Error 503 if an earlier disk error</text>
+<text x="560" y="245" class="" text-anchor="start">stopped writes.</text>
+<path d="M260 260 L260 288" class="line" marker-end="url(#head)"/>
+<rect x="40" y="288" width="440" height="70" rx="3" class="box"/>
+<text x="52" y="312" class="t" text-anchor="start">4  Change private copies of pages</text>
+<text x="52" y="328" class="" text-anchor="start">Validate schema and unique values, update record</text>
+<text x="52" y="344" class="" text-anchor="start">and index trees. Readers do not see these pages.</text>
+<path d="M480 323 L552 323" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="319" class="" text-anchor="start">The transaction is dropped.</text>
+<text x="560" y="335" class="" text-anchor="start">Every change of the request is gone.</text>
+<path d="M260 358 L260 386" class="line" marker-end="url(#head)"/>
+<rect x="40" y="386" width="440" height="70" rx="3" class="box"/>
+<text x="52" y="410" class="t" text-anchor="start">5  Build one log batch</text>
+<text x="52" y="426" class="" text-anchor="start">Next transaction number, header page, a CRC-32 for</text>
+<text x="52" y="442" class="" text-anchor="start">each page and one for the batch</text>
+<path d="M260 456 L260 484" class="line" marker-end="url(#head)"/>
+<rect x="40" y="484" width="440" height="54" rx="3" class="strong"/>
+<text x="52" y="508" class="t strong-t" text-anchor="start">6  Append to wal.log, then fdatasync</text>
+<text x="52" y="524" class=" strong-t" text-anchor="start">The request waits here for the disk</text>
+<path d="M480 511 L552 511" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="507" class="" text-anchor="start">All later writes stop. This commit is</text>
+<text x="560" y="523" class="" text-anchor="start">there or not after a restart, never half.</text>
+<path d="M260 538 L260 566" class="line" marker-end="url(#head)"/>
+<path d="M20 552 L250 552" class="rule"/>
+<path d="M270 552 L860 552" class="rule"/>
+<text x="860" y="547" class="g halo" text-anchor="end">Durable from here, if the disk honours fdatasync</text>
+<rect x="40" y="566" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="590" class="t" text-anchor="start">7  Publish</text>
+<text x="52" y="606" class="" text-anchor="start">Wait for running reads, then swap in header and pages</text>
+<path d="M260 620 L260 648" class="line" marker-end="url(#head)"/>
+<rect x="40" y="648" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="672" class="t" text-anchor="start">8  Checkpoint, only if the log is long</text>
+<text x="52" y="688" class="" text-anchor="start">Copy pages to data.edb, sync, empty the log, sync</text>
+<path d="M480 675 L552 675" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="671" class="" text-anchor="start">This commit stays valid.</text>
+<text x="560" y="687" class="" text-anchor="start">All later writes stop.</text>
+<path d="M260 702 L260 730" class="line" marker-end="url(#head)"/>
+<rect x="40" y="730" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="754" class="t" text-anchor="start">9  Reply</text>
+<text x="52" y="770" class="" text-anchor="start">The change is confirmed</text>
+</svg>

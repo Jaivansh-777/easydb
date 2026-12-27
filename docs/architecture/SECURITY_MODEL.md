@@ -1,6 +1,6 @@
-# Threat model
+# Security model
 
-What EasyDB defends against, what it does not, and which test shows it. For practical advice, read [Running EasyDB safely](SECURITY.md).
+What EasyDB defends against, what it does not, and which test shows it. For practical advice, read [Running EasyDB safely](../SECURITY.md).
 
 EasyDB 0.1 has had no outside security review. This page is the maintainers' own analysis.
 
@@ -21,6 +21,19 @@ EasyDB 0.1 has had no outside security review. This page is the maintainers' own
 | Anyone who can reach the ports | None without a key |
 | A website open in the same browser as the dashboard | None |
 | A backup file | None. It is treated as hostile input |
+
+## How a request is checked
+
+Every request to `/v1` passes the same steps, in this order:
+
+1. **Which port?** The API port accepts only `Authorization: Bearer` with a key or the local token. The dashboard port accepts only its session cookie together with the header `X-EasyDB-Dashboard: 1`.
+2. **Who is it?** The key's id finds the stored hash, which is compared in constant time. The result is a `Principal` with its rights.
+3. **Limits.** A key has a number of requests per minute. Wrong keys are counted per address.
+4. **Parse.** The body has a size limit. The query becomes a `Statement`.
+5. **May it?** The right for the statement's collection is checked. A change with a filter other than an id also needs `read`. Managing collections, keys, settings and backups needs an admin.
+6. **Run.** The engine enforces limits on records, nesting, results and read time.
+
+The API key itself is never stored. It has 192 random bits, so a fast hash is enough. The secret in `server.json` is a different one: it belongs to the running server, gives full access and is gone after the next start.
 
 ## Threats and answers
 

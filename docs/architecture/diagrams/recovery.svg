@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 886" width="880" height="886" role="img" aria-labelledby="title desc">
+<title id="title">Startup and crash recovery</title>
+<desc id="desc">On opening, complete log batches are read, checked and copied into the data file. Several kinds of damage make EasyDB refuse to open.</desc>
+<style>
+  .bg { fill: #123f7a } .grid { fill: none; stroke: #ffffff; stroke-opacity: 0.07 }
+  .group { fill: #0f376c; stroke: #ffffff; stroke-opacity: 0.55 } .inner { fill: #0c2e5c; stroke: #ffffff; stroke-opacity: 0.55 }
+  .box { fill: #174b8f; stroke: #ffffff } .strong { fill: #ffffff; stroke: #ffffff } .soft { fill: #123f7a; stroke: #ffffff; stroke-dasharray: 4 3 }
+  .line { fill: none; stroke: #ffffff } .head { fill: #ffffff } .rule { stroke: #ffffff; stroke-opacity: 0.55 }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #ffffff }
+  .t { font-weight: 600; font-size: 13px } .g { font-weight: 600 } .n { font-size: 11.5px }
+  .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px }
+  .strong-t { fill: #0c2e5c } .halo { stroke: #123f7a; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round }
+</style>
+<defs>
+<marker id="head" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<marker id="back" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0.5 L8 4 L0 7.5 Z" class="head"/></marker>
+<pattern id="paper" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0 L0 0 L0 20" class="grid"/></pattern>
+</defs>
+<rect width="880" height="886" class="bg"/>
+<rect width="880" height="886" fill="url(#paper)"/>
+<text x="40" y="28" class="g" text-anchor="start">Opening a database</text>
+<text x="560" y="28" class="g" text-anchor="start">EasyDB refuses to open if</text>
+<rect x="40" y="42" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="66" class="t" text-anchor="start">1  Lock the folder</text>
+<text x="52" y="82" class="" text-anchor="start">An operating system lock on the file named lock</text>
+<path d="M480 69 L552 69" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="73" class="" text-anchor="start">another process has the database open</text>
+<path d="M260 96 L260 124" class="line" marker-end="url(#head)"/>
+<rect x="40" y="124" width="440" height="70" rx="3" class="box"/>
+<text x="52" y="148" class="t" text-anchor="start">2  Read page 0 of data.edb</text>
+<text x="52" y="164" class="" text-anchor="start">It may be torn by an interrupted checkpoint,</text>
+<text x="52" y="180" class="" text-anchor="start">so an error is only remembered here</text>
+<path d="M480 159 L552 159" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="163" class="" text-anchor="start">data.edb is missing but wal.log has data</text>
+<path d="M260 194 L260 222" class="line" marker-end="url(#head)"/>
+<rect x="40" y="222" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="246" class="t" text-anchor="start">3  Read wal.log and check its header</text>
+<text x="52" y="262" class="" text-anchor="start">The whole log is read into memory</text>
+<path d="M480 249 L552 249" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="245" class="" text-anchor="start">the header is damaged, or the log is</text>
+<text x="560" y="261" class="" text-anchor="start">missing although data was committed</text>
+<path d="M260 276 L260 304" class="line" marker-end="url(#head)"/>
+<rect x="40" y="304" width="440" height="70" rx="3" class="box"/>
+<text x="52" y="328" class="t" text-anchor="start">4  Take complete batches in order</text>
+<text x="52" y="344" class="" text-anchor="start">Batch checksum, log id and page structure must be right</text>
+<text x="52" y="360" class="" text-anchor="start">and transaction numbers must follow each other</text>
+<path d="M480 339 L552 339" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="335" class="" text-anchor="start">a transaction number is skipped, or a</text>
+<text x="560" y="351" class="" text-anchor="start">page with a right checksum is malformed</text>
+<path d="M260 374 L260 402" class="line" marker-end="url(#head)"/>
+<rect x="40" y="402" width="440" height="70" rx="3" class="box"/>
+<text x="52" y="426" class="t" text-anchor="start">5  Search the rest for a good batch</text>
+<text x="52" y="442" class="" text-anchor="start">An incomplete last batch was never confirmed:</text>
+<text x="52" y="458" class="" text-anchor="start">it is dropped</text>
+<path d="M480 437 L552 437" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="433" class="" text-anchor="start">a good batch follows a bad one, because</text>
+<text x="560" y="449" class="" text-anchor="start">then confirmed data was damaged</text>
+<path d="M260 472 L260 500" class="line" marker-end="url(#head)"/>
+<rect x="40" y="500" width="440" height="54" rx="3" class="box"/>
+<text x="52" y="524" class="t" text-anchor="start">6  Compare both files</text>
+<text x="52" y="540" class="" text-anchor="start">Log id, transaction numbers and file length</text>
+<path d="M480 527 L552 527" class="line" marker-end="url(#head)" stroke-dasharray="4 3"/>
+<text x="560" y="523" class="" text-anchor="start">the files do not belong together, or</text>
+<text x="560" y="539" class="" text-anchor="start">data.edb was cut short</text>
+<path d="M260 554 L260 582" class="line" marker-end="url(#head)"/>
+<rect x="20" y="582" width="840" height="210" rx="4" class="group"/>
+<text x="32" y="601" class="g" text-anchor="start">7  Checkpoint. The same code runs later, whenever the log is long</text>
+<rect x="40" y="622" width="180" height="62" rx="3" class="box"/>
+<text x="52" y="642" class="t" text-anchor="start">Write pages</text>
+<text x="52" y="658" class="" text-anchor="start">Logged pages go to</text>
+<text x="52" y="674" class="" text-anchor="start">their place in data.edb</text>
+<rect x="250" y="622" width="180" height="62" rx="3" class="box"/>
+<text x="262" y="650" class="t" text-anchor="start">Sync data.edb</text>
+<text x="262" y="666" class="" text-anchor="start">fdatasync</text>
+<rect x="460" y="622" width="180" height="62" rx="3" class="box"/>
+<text x="472" y="642" class="t" text-anchor="start">Empty the log</text>
+<text x="472" y="658" class="" text-anchor="start">Cut wal.log to its</text>
+<text x="472" y="674" class="" text-anchor="start">20 byte header</text>
+<rect x="670" y="622" width="170" height="62" rx="3" class="box"/>
+<text x="682" y="650" class="t" text-anchor="start">Sync wal.log</text>
+<text x="682" y="666" class="" text-anchor="start">fdatasync</text>
+<path d="M220 653 L250 653" class="line" marker-end="url(#head)"/>
+<path d="M430 653 L460 653" class="line" marker-end="url(#head)"/>
+<path d="M640 653 L670 653" class="line" marker-end="url(#head)"/>
+<path d="M40 708 L840 708" class="rule"/>
+<text x="40" y="730" class="" text-anchor="start">Crash before the log is empty: it still holds every page, whole. The next start writes them again.</text>
+<text x="40" y="750" class="" text-anchor="start">Crash after it: data.edb is complete and synced. If the cut itself is lost, the old batches are applied once more,</text>
+<text x="40" y="768" class="" text-anchor="start">with the same result.</text>
+<path d="M260 792 L260 820" class="line" marker-end="url(#head)"/>
+<rect x="40" y="820" width="440" height="46" rx="3" class="strong"/>
+<text x="52" y="840" class="t strong-t" text-anchor="start">Ready</text>
+<text x="52" y="856" class=" strong-t" text-anchor="start">Reads and writes start. The log is empty</text>
+</svg>

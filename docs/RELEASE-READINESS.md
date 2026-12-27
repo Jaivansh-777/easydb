@@ -32,7 +32,7 @@ License: MIT, already in place. All 109 parts in the release archive carry their
 | SDK, and every JavaScript example in the guides | Run against the real program |
 | Three example apps | Automated tests, and started by hand from a clean install |
 
-Process kill and power loss are different claims. The first was tested for real. The second was only simulated: it shows that EasyDB orders its writes and syncs correctly if the disk keeps what it confirmed. [Details](docs/STORAGE_ENGINE.md#what-the-evidence-is).
+Process kill and power loss are different claims. The first was tested for real. The second was only simulated: it shows that EasyDB orders its writes and syncs correctly if the disk keeps what it confirmed. [Details](architecture/TRANSACTIONS_AND_RECOVERY.md#what-the-evidence-is).
 
 ## Bugs found and fixed
 
@@ -84,7 +84,7 @@ Run with rustc 1.99.0 and Node 24.22.2. No test is disabled or skipped.
 | `scripts/try-release.sh dist/easydb-*.tar.gz` | Passed. Installs the archive in an empty home folder and follows the README, including its JavaScript example and the three apps |
 | `rustup run 1.89 cargo test --locked --workspace` | 67 passed, 0 failed |
 | `scripts/audit.sh` | Passed |
-| `cargo install` and [Getting started](docs/GETTING_STARTED.md) with an empty home folder | Passed. Crates came from the local download cache |
+| `cargo install` and [Getting started](GETTING_STARTED.md) with an empty home folder | Passed. Crates came from the local download cache |
 
 During the review the dashboard tests failed several times on a busy machine. The causes were a waiting limit of 5 seconds, one test that did not wait for the table, and the paging bug above. All three are fixed. With 24 busy processes on 8 threads the old tests did not finish at all, and that extreme was not repeated.
 
@@ -103,7 +103,7 @@ Engine only, without HTTP, on a busy laptop with NVMe and btrfs. First run / sec
 | Add 1,000 records in one commit | 26.9 / 27.3 ms | 28.7 / 44.5 ms | 32.3 / 36.0 ms |
 | Recovery after a kill (one measurement) | 57.5 / 82.5 ms | 108.4 / 131.7 ms | 828.5 / 73.4 ms |
 
-The runs differ by more than ten times in places, so read these as an order of magnitude. [Method, percentiles, concurrency, cold reads, index cost and recovery](docs/BENCHMARKS.md).
+The runs differ by more than ten times in places, so read these as an order of magnitude. [Method, percentiles, concurrency, cold reads, index cost and recovery](BENCHMARKS.md).
 
 ## Remaining limitations
 
@@ -121,11 +121,11 @@ The runs differ by more than ten times in places, so read these as an order of m
 - Other web servers on the same host name receive the dashboard's cookie from the browser.
 - Untrusted clients can hold connections open. Put a proxy in front.
 
-The [threat model](docs/THREAT_MODEL.md) has the complete list.
+The [security model](architecture/SECURITY_MODEL.md) has the complete list.
 
 ## Installation
 
-From a release archive, copy the program `easydb` to `~/.local/bin`. [Details](docs/INSTALLATION.md). From source, with Rust 1.89 and Node 22 or newer:
+From a release archive, copy the program `easydb` to `~/.local/bin`. [Details](INSTALLATION.md). From source, with Rust 1.89 and Node 22 or newer:
 
 ```sh
 npm --prefix dashboard ci && npm --prefix dashboard run build
@@ -133,4 +133,4 @@ cargo install --locked --path crates/cli
 easydb open shop
 ```
 
-To make an archive for others, follow [Making a release](docs/RELEASING.md).
+To make an archive for others, follow [Making a release](RELEASING.md).
