@@ -14,7 +14,7 @@ use easydb_engine::{Database, Error, ErrorCode, Options, Result};
 use parking_lot::{Mutex, RwLock};
 use serde_json::{Value as Json, json};
 use std::collections::VecDeque;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -234,13 +234,14 @@ impl Server {
 }
 
 fn local(l: &TcpListener) -> Result<String> {
-    let a = l.local_addr()?;
-    let host = if a.ip().is_unspecified() || a.ip().is_loopback() {
-        "localhost".into()
-    } else {
-        a.ip().to_string()
-    };
-    Ok(format!("http://{host}:{}", a.port()))
+    // Not `localhost`: that can also mean ::1, where another program could be listening.
+    let mut a = l.local_addr()?;
+    match a.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => a.set_ip(Ipv4Addr::LOCALHOST.into()),
+        IpAddr::V6(ip) if ip.is_unspecified() => a.set_ip(Ipv6Addr::LOCALHOST.into()),
+        _ => {}
+    }
+    Ok(format!("http://{a}"))
 }
 
 async fn signalled(app: &App) {

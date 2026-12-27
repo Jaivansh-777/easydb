@@ -41,6 +41,22 @@ impl Action {
     }
 }
 
+/// New permissions may only name collections that can exist. Stored ones are not checked again.
+fn check_names(p: &Permissions) -> Result<(), ApiError> {
+    match p
+        .keys()
+        .find(|c| *c != "*" && check_collection_name(c).is_err())
+    {
+        Some(c) => Err(ApiError::new(
+            400,
+            "BAD_REQUEST",
+            format!("'{c}' is not a collection name"),
+        )
+        .hint("Use the name of a collection, or * for all of them")),
+        None => Ok(()),
+    }
+}
+
 /// Collection name (or `*`) to allowed actions.
 pub type Permissions = BTreeMap<String, Vec<Action>>;
 
@@ -313,6 +329,7 @@ impl Auth {
                 "A key is either admin or has permissions, not both",
             ));
         }
+        check_names(&permissions)?;
         let id = random_hex(6)?;
         let secret = format!("edb_{id}_{}", random_hex(24)?);
         let key = Key {
@@ -345,6 +362,7 @@ impl Auth {
     }
 
     pub fn set_permissions(&self, id: &str, permissions: Permissions) -> Result<Json, ApiError> {
+        check_names(&permissions)?;
         let mut keys = self.keys.write();
         let mut key = keys.get(id).cloned().ok_or_else(Self::missing)?;
         if key.admin {

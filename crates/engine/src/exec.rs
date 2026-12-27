@@ -46,17 +46,23 @@ pub struct Limits {
 
 /// 26 characters: a millisecond clock then 80 random bits, so ids sort by creation time.
 pub fn new_id() -> Result<String> {
-    static LAST: Mutex<u64> = Mutex::new(0);
-    // Never go backwards, so records added by one process keep their order.
-    let ms = {
-        let mut last = LAST.lock();
-        *last = (now_ms().max(0) as u64).max(*last + 1);
-        *last
-    };
+    static LAST: Mutex<u128> = Mutex::new(0);
     let mut r = [0u8; 16];
     getrandom::fill(&mut r)
         .map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
-    let mut n = (u128::from(ms) << 80) | (u128::from_le_bytes(r) >> 48);
+    let random = u128::from_le_bytes(r) >> 48;
+    let fresh = (now_ms().max(0) as u128) << 80 | random;
+    // Within one millisecond, or if the clock steps back, continue from the last id with a random
+    // step. Records added by one process keep their order, and ids never outrun the clock.
+    let mut n = {
+        let mut last = LAST.lock();
+        *last = if fresh >> 80 > *last >> 80 {
+            fresh
+        } else {
+            *last + 1 + (random >> 40)
+        };
+        *last
+    };
     let mut out = [0u8; 26];
     for c in out.iter_mut().rev() {
         *c = b"0123456789abcdefghjkmnpqrstvwxyz"[(n & 31) as usize];
@@ -291,7 +297,7 @@ fn as_ref(b: &Bound<Vec<u8>>) -> Bound<&[u8]> {
 }
 
 /// Every indexed value is a scalar, so the record id starts right after a self-delimiting key.
-fn id_in_index_key(k: &[u8]) -> Result<&[u8]> {
+pub fn id_in_index_key(k: &[u8]) -> Result<&[u8]> {
     let at = match k.first() {
         Some(&encode::TAG_NULL) => 1,
         Some(&encode::TAG_BOOL) => 2,
@@ -554,7 +560,7 @@ fn check_unique(p: &impl Pages, field: &FieldDef, root: PageId, r: &Value) -> Re
 }
 
 /// Applies the schema: conversions, required fields, strict mode and size.
-fn conform(c: &Collection, r: Value) -> Result<Value> {
+pub fn conform(c: &Collection, r: Value) -> Result<Value> {
     let Value::Object(fields) = r else {
         return Err(Error::invalid(format!(
             "A record must be an object with fields, but got a {}",
@@ -600,6 +606,7 @@ fn conform(c: &Collection, r: Value) -> Result<Value> {
 }
 
 fn store(p: &mut impl PagesMut, c: &Collection, r: &Value) -> Result<()> {
+    r.check_shape(0)?;
     let b = to_bytes(r);
     if b.len() > MAX_RECORD {
         return Err(Error::new(
@@ -763,6 +770,7 @@ pub fn write(p: &mut impl PagesMut, s: &Statement) -> Result<Outcome> {
 
 /// Adds or changes a field. Existing records must fit; missing values take the default.
 pub fn set_field(p: &mut impl PagesMut, collection: &str, field: &FieldDef) -> Result<Collection> {
+    let field = &field.clone().checked()?;
     let mut c = catalog::require(p, collection)?;
     match c.info.fields.iter().position(|f| f.name == field.name) {
         Some(i) => c.info.fields[i] = field.clone(),

@@ -2,8 +2,9 @@
 
 use crate::btree;
 use crate::catalog;
-use crate::encode::{from_bytes, index_key};
+use crate::encode::{TAG_NULL, from_bytes, index_key};
 use crate::error::{Error, Result};
+use crate::exec;
 use crate::pager::*;
 use crate::value::Value;
 use std::collections::HashSet;
@@ -32,6 +33,7 @@ pub fn run(p: &impl Pages) -> Result<CheckReport> {
     };
     for c in &collections {
         let name = &c.info.name;
+        catalog::check(c)?;
         let n = btree::check(p, c.root, &mut seen)?;
         if n != c.info.records {
             return Err(Error::corrupt(format!(
@@ -49,6 +51,26 @@ pub fn run(p: &impl Pages) -> Result<CheckReport> {
                 )));
             }
             report.index_entries += entries;
+            if c.field(field).is_some_and(|f| f.unique) {
+                let mut last = vec![];
+                btree::scan(
+                    p,
+                    *root,
+                    Bound::Unbounded,
+                    Bound::Unbounded,
+                    false,
+                    &mut |k, _| {
+                        let value = &k[..k.len() - exec::id_in_index_key(k)?.len()];
+                        if value == last && value != [TAG_NULL] {
+                            return Err(Error::corrupt(format!(
+                                "Two records in '{name}' have the same {field}, which must be unique"
+                            )));
+                        }
+                        last = value.to_vec();
+                        Ok(ControlFlow::Continue(()))
+                    },
+                )?;
+            }
         }
         btree::scan(
             p,
@@ -74,7 +96,14 @@ pub fn run(p: &impl Pages) -> Result<CheckReport> {
                         )));
                     }
                 }
-                Ok(ControlFlow::Continue(()))
+                match exec::conform(c, r.clone()) {
+                    Ok(same) if same == r => Ok(ControlFlow::Continue(())),
+                    Ok(_) => Err("a value has the wrong type".into()),
+                    Err(e) => Err(e.message),
+                }
+                .map_err(|why| {
+                    Error::corrupt(format!("A record in '{name}' breaks its schema: {why}"))
+                })
             },
         )?;
     }
@@ -89,10 +118,16 @@ pub fn run(p: &impl Pages) -> Result<CheckReport> {
         free += 1;
         id = get_u32(&page[..], 8);
     }
-    if free != h.free_count || seen.len() != h.page_count as usize {
+    if free != h.free_count {
         return Err(Error::corrupt(format!(
-            "{} of {} pages are not used by anything",
-            h.page_count as usize - seen.len(),
+            "The free list has {free} pages, but {} were expected",
+            h.free_count
+        )));
+    }
+    let lost = (h.page_count as usize).saturating_sub(seen.len());
+    if lost != 0 {
+        return Err(Error::corrupt(format!(
+            "{lost} of {} pages are not used by anything",
             h.page_count
         )));
     }

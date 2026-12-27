@@ -5,6 +5,7 @@
 //! A checkpoint later copies logged pages into the data file, syncs it, and empties the log.
 //! Because the log holds whole pages, a half-written page in the data file is always repaired.
 
+use crate::btree;
 use crate::error::{Error, ErrorCode, Result};
 use parking_lot::{Mutex, MutexGuard, RwLock, RwLockReadGuard};
 use std::collections::HashMap;
@@ -85,6 +86,70 @@ fn write_at(f: &File, mut buf: &[u8], mut off: u64) -> std::io::Result<()> {
     Ok(())
 }
 
+/// One change to a file on disk, reported just before it happens.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum DiskOp<'a> {
+    Write {
+        file: &'static str,
+        at: u64,
+        bytes: &'a [u8],
+    },
+    SetLen {
+        file: &'static str,
+        len: u64,
+    },
+    Sync {
+        file: &'static str,
+    },
+}
+
+/// Lets tests record what reaches the disk, or make a step fail by returning an error.
+#[doc(hidden)]
+pub type DiskHook = fn(&DiskOp<'_>) -> std::io::Result<()>;
+
+/// A database file. Every change to it goes through these three calls.
+struct DiskFile {
+    file: File,
+    name: &'static str,
+    hook: Option<DiskHook>,
+}
+
+impl DiskFile {
+    fn tell(&self, op: &DiskOp<'_>) -> std::io::Result<()> {
+        self.hook.map_or(Ok(()), |h| h(op))
+    }
+    fn write_at(&self, bytes: &[u8], at: u64) -> std::io::Result<()> {
+        let file = self.name;
+        self.tell(&DiskOp::Write { file, at, bytes })?;
+        write_at(&self.file, bytes, at)
+    }
+    fn set_len(&self, len: u64) -> std::io::Result<()> {
+        let file = self.name;
+        self.tell(&DiskOp::SetLen { file, len })?;
+        self.file.set_len(len)
+    }
+    /// fdatasync also makes a new file length durable, which is all these files need.
+    fn sync(&self) -> std::io::Result<()> {
+        self.tell(&DiskOp::Sync { file: self.name })?;
+        self.file.sync_data()
+    }
+}
+
+/// Creates a folder and makes it, and any new parent, survive a power cut.
+fn create_dir_durably(dir: &Path) -> Result<()> {
+    let missing: Vec<_> = dir.ancestors().take_while(|d| !d.exists()).collect();
+    std::fs::create_dir_all(dir)?;
+    for d in missing.iter().rev() {
+        match d.parent() {
+            Some(p) if !p.as_os_str().is_empty() => sync_dir(p)?,
+            Some(_) => sync_dir(Path::new("."))?,
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 /// Makes file creation and renames durable. Windows has no equivalent call.
 pub fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
@@ -115,6 +180,9 @@ pub struct Header {
     pub free_head: PageId,
     pub free_count: u32,
     pub txid: u64,
+    /// The id of the log that belongs to this data file. Zero in backups, which have no log,
+    /// and in files written before this field existed.
+    pub log_id: u64,
 }
 
 impl Header {
@@ -127,6 +195,7 @@ impl Header {
         put_u32(&mut p, 32, self.free_head);
         put_u32(&mut p, 36, self.free_count);
         put_u64(&mut p, 40, self.txid);
+        put_u64(&mut p, 48, self.log_id);
         stamp(&mut p);
         p
     }
@@ -147,6 +216,7 @@ impl Header {
             free_head: get_u32(p, 32),
             free_count: get_u32(p, 36),
             txid: get_u64(p, 40),
+            log_id: get_u64(p, 48),
         })
     }
 }
@@ -190,8 +260,7 @@ struct State {
 }
 
 struct Writer {
-    wal: File,
-    wal_len: u64,
+    wal: DiskFile,
     salt: u64,
 }
 
@@ -200,15 +269,18 @@ pub struct StoreOptions {
     pub cache_pages: usize,
     pub checkpoint_pages: usize,
     pub sync: bool,
+    pub hook: Option<DiskHook>,
 }
 
 pub struct Store {
-    file: File,
+    file: DiskFile,
     state: RwLock<State>,
     writer: Mutex<Writer>,
     cache: Vec<Mutex<CacheShard>>,
     opts: StoreOptions,
     failed: AtomicBool,
+    /// Changed only while the writer is locked.
+    wal_len: AtomicU64,
     pub commits: AtomicU64,
     pub checkpoints: AtomicU64,
     /// Number of batches replayed from the log when this store was opened.
@@ -275,6 +347,18 @@ pub fn write_atomically(
     })
 }
 
+fn random_id() -> Result<u64> {
+    let mut b = [0; 8];
+    getrandom::fill(&mut b)
+        .map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
+    Ok(u64::from_le_bytes(b).max(1))
+}
+
+fn mixed() -> Error {
+    Error::corrupt("data.edb and wal.log do not belong together")
+        .hint("Copy or move both files at the same time, or restore from a backup")
+}
+
 struct Batch {
     txid: u64,
     end: usize,
@@ -297,7 +381,7 @@ fn parse_batch(b: &[u8], at: usize, salt: u64) -> Option<Batch> {
 
 impl Store {
     pub fn open(dir: &Path, opts: StoreOptions) -> Result<Store> {
-        std::fs::create_dir_all(dir)?;
+        create_dir_durably(dir)?;
         let lock = private_file()
             .create(true)
             .truncate(false)
@@ -323,8 +407,10 @@ impl Store {
                         .hint("Put data.edb back, or restore from a backup"),
                 );
             }
+            let log_id = random_id()?;
             write_atomically(&path, |w| {
                 let header = Header {
+                    log_id,
                     page_count: 2,
                     free_head: 0,
                     free_count: 0,
@@ -339,6 +425,11 @@ impl Store {
             })?;
         }
         let file = OpenOptions::new().read(true).write(true).open(&path)?;
+        // A torn checkpoint may have left this page unreadable; the log then has a good copy.
+        let mut first = [0; PAGE_SIZE];
+        let on_disk = read_at(&file, &mut first, 0)
+            .map_err(|_| Error::corrupt("The data file is too short to be an EasyDB database"))
+            .and_then(|()| Header::from_page(&first));
         let wal = private_file()
             .create(true)
             .truncate(false)
@@ -347,6 +438,11 @@ impl Store {
 
         let mut bytes = vec![0; wal.metadata()?.len() as usize];
         read_at(&wal, &mut bytes, 0)?;
+        let wal = DiskFile {
+            file: wal,
+            name: "wal.log",
+            hook: opts.hook,
+        };
         let header_ok = bytes.len() >= WAL_HEADER as usize
             && &bytes[..8] == WAL_MAGIC
             && get_u32(&bytes, 16) == crc32fast::hash(&bytes[..16]);
@@ -357,6 +453,7 @@ impl Store {
             salt = get_u64(&bytes, 8);
             let mut at = WAL_HEADER as usize;
             let mut last: Option<u64> = None;
+            let mut start = None;
             while let Some(batch) = parse_batch(&bytes, at, salt) {
                 if last.is_some_and(|t| batch.txid != t + 1) {
                     return Err(Error::corrupt("The write-ahead log is out of order")
@@ -365,10 +462,15 @@ impl Store {
                 let mut p = at + BATCH_HEADER;
                 while p < batch.end - 4 {
                     let page: PageBuf = bytes[p + 4..p + 4 + PAGE_SIZE].try_into().unwrap();
-                    logged.insert(get_u32(&bytes, p), Arc::new(page));
+                    let id = get_u32(&bytes, p);
+                    if id != 0 {
+                        btree::validate(&page, id)?;
+                    }
+                    logged.insert(id, Arc::new(page));
                     p += PAGE_SIZE + 4;
                 }
                 last = Some(batch.txid);
+                start.get_or_insert(batch.txid);
                 recovered += 1;
                 at = batch.end;
             }
@@ -386,43 +488,68 @@ impl Store {
                 }
                 scan += i + 1;
             }
+            // Between two checkpoints the data file is never older than the log's first commit
+            // and never newer than its last one.
+            if let (Ok(h), Some(first), Some(last)) = (&on_disk, start, last)
+                && (h.txid.saturating_add(1) < first || h.txid > last)
+            {
+                return Err(mixed());
+            }
         } else {
             if bytes.len() > WAL_HEADER as usize {
                 return Err(Error::corrupt("The write-ahead log has a damaged header")
                     .hint("Restore from your latest backup"));
             }
-            let mut b = [0; 8];
-            getrandom::fill(&mut b)
-                .map_err(|e| Error::new(ErrorCode::Io, format!("No system randomness: {e}")))?;
-            salt = u64::from_le_bytes(b);
+            // The log is created before the first commit and is never removed after that.
+            let h = on_disk.clone()?;
+            if h.log_id != 0 && h.txid != 0 {
+                return Err(Error::corrupt(
+                    "wal.log is missing or empty, and it may have held the latest changes",
+                )
+                .hint("Put back the wal.log that belongs to data.edb, or restore from a backup"));
+            }
+            salt = if h.log_id == 0 {
+                random_id()?
+            } else {
+                h.log_id
+            };
             let mut head = [0; WAL_HEADER as usize];
             head[..8].copy_from_slice(WAL_MAGIC);
             put_u64(&mut head, 8, salt);
             let crc = crc32fast::hash(&head[..16]);
             put_u32(&mut head, 16, crc);
-            write_at(&wal, &head, 0)?;
-            wal.sync_all()?;
+            wal.write_at(&head, 0)?;
+            wal.sync()?;
             sync_dir(dir)?;
         }
 
-        let header = match logged.get(&0) {
+        let mut header = match logged.get(&0) {
             Some(p) => Header::from_page(p)?,
-            None => {
-                let mut p = [0; PAGE_SIZE];
-                read_at(&file, &mut p, 0).map_err(|_| {
-                    Error::corrupt("The data file is too short to be an EasyDB database")
-                })?;
-                Header::from_page(&p)?
+            None => on_disk.clone()?,
+        };
+        for h in on_disk.iter().chain([&header]) {
+            if h.log_id != 0 && h.log_id != salt {
+                return Err(mixed());
             }
+        }
+        header.log_id = salt;
+        let whole = (file.metadata()?.len() / PAGE_SIZE as u64).min(u32::MAX.into()) as u32;
+        if (whole..header.page_count).any(|id| !logged.contains_key(&id)) {
+            return Err(Error::corrupt(
+                "The data file has been cut short, so some data is missing",
+            )
+            .hint("Restore from your latest backup"));
+        }
+        let file = DiskFile {
+            file,
+            name: "data.edb",
+            hook: opts.hook,
         };
         let store = Store {
             file,
             state: RwLock::new(State { header, logged }),
-            writer: Mutex::new(Writer {
-                wal,
-                wal_len: WAL_HEADER,
-                salt,
-            }),
+            writer: Mutex::new(Writer { wal, salt }),
+            wal_len: AtomicU64::new(WAL_HEADER),
             cache: (0..CACHE_SHARDS).map(|_| Mutex::default()).collect(),
             opts,
             failed: AtomicBool::new(false),
@@ -450,8 +577,16 @@ impl Store {
             return Ok(p);
         }
         let mut buf = [0; PAGE_SIZE];
-        read_at(&self.file, &mut buf, u64::from(id) * PAGE_SIZE as u64)?;
+        read_at(&self.file.file, &mut buf, u64::from(id) * PAGE_SIZE as u64).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                Error::corrupt(format!("Page {id} is missing from the data file"))
+                    .hint("Restore from your latest backup")
+            } else {
+                e.into()
+            }
+        })?;
         verify(&buf, id)?;
+        btree::validate(&buf, id)?;
         let page = Arc::new(buf);
         shard.lock().put(
             id,
@@ -467,6 +602,13 @@ impl Store {
             store: self,
             state: self.state.read(),
         }
+    }
+
+    /// Runs a long read. Commits wait before they start instead of queueing for the state lock,
+    /// because a queued commit would also hold up every new reader.
+    pub fn read_long<T>(&self, f: impl FnOnce(&ReadTxn<'_>) -> Result<T>) -> Result<T> {
+        let _commits_wait = self.writer.lock();
+        f(&self.read())
     }
 
     /// Only one write transaction exists at a time; others wait here.
@@ -518,14 +660,13 @@ impl Store {
                 let mut ids: Vec<_> = state.logged.keys().copied().collect();
                 ids.sort_unstable();
                 for id in ids {
-                    self.stop_writes(write_at(
-                        &self.file,
-                        &state.logged[&id][..],
-                        u64::from(id) * PAGE_SIZE as u64,
-                    ))?;
+                    self.stop_writes(
+                        self.file
+                            .write_at(&state.logged[&id][..], u64::from(id) * PAGE_SIZE as u64),
+                    )?;
                 }
                 if self.opts.sync {
-                    self.stop_writes(self.file.sync_all())?;
+                    self.stop_writes(self.file.sync())?;
                 }
                 self.checkpoints.fetch_add(1, Ordering::Relaxed);
             }
@@ -542,14 +683,14 @@ impl Store {
         }
         self.stop_writes(w.wal.set_len(WAL_HEADER))?;
         if self.opts.sync {
-            self.stop_writes(w.wal.sync_all())?;
+            self.stop_writes(w.wal.sync())?;
         }
-        w.wal_len = WAL_HEADER;
+        self.wal_len.store(WAL_HEADER, Ordering::Release);
         Ok(())
     }
 
     pub fn wal_bytes(&self) -> u64 {
-        self.writer.lock().wal_len
+        self.wal_len.load(Ordering::Acquire)
     }
 }
 
@@ -571,7 +712,11 @@ impl ReadTxn<'_> {
     /// Writes a complete, consistent copy of the database as one data file.
     pub fn copy_to(&self, path: &Path) -> Result<()> {
         write_atomically(path, |w| {
-            w.write_all(&self.state.header.to_page())?;
+            let header = Header {
+                log_id: 0,
+                ..self.state.header
+            };
+            w.write_all(&header.to_page())?;
             for id in 1..self.state.header.page_count {
                 w.write_all(&self.page(id)?[..])?;
             }
@@ -592,6 +737,12 @@ impl Pages for WriteTxn<'_> {
     fn page(&self, id: PageId) -> Result<Page> {
         if let Some(p) = self.dirty.get(&id) {
             return Ok(p.clone());
+        }
+        // A restored file must not reach pages of the database it replaces.
+        if id >= self.header.page_count {
+            return Err(Error::corrupt(format!(
+                "Page {id} is outside the data file"
+            )));
         }
         // Only this transaction can publish, so the committed state cannot change underneath it.
         self.store.load(&self.store.state.read(), id)
@@ -656,10 +807,12 @@ impl WriteTxn<'_> {
         self.dirty.clear();
         for (id, page) in pages.iter().enumerate().skip(1) {
             verify(page, id as PageId)?;
+            btree::validate(page, id as PageId)?;
             self.dirty.insert(id as PageId, Arc::new(*page));
         }
         self.header = Header {
             txid: self.header.txid,
+            log_id: self.header.log_id,
             ..header
         };
         Ok(())
@@ -687,11 +840,13 @@ impl WriteTxn<'_> {
 
         let store = self.store;
         // After a failed write or fsync nobody knows what reached the disk, so writes stop here.
-        store.stop_writes(write_at(&self.writer.wal, &buf, self.writer.wal_len))?;
+        let at = store.wal_bytes();
+        store.stop_writes(self.writer.wal.write_at(&buf, at))?;
         if store.opts.sync {
-            store.stop_writes(self.writer.wal.sync_data())?;
+            store.stop_writes(self.writer.wal.sync())?;
         }
-        self.writer.wal_len += buf.len() as u64;
+        let wal_len = at + buf.len() as u64;
+        store.wal_len.store(wal_len, Ordering::Release);
         let logged = {
             let mut state = store.state.write();
             state.header = self.header;
@@ -700,7 +855,7 @@ impl WriteTxn<'_> {
         };
         store.commits.fetch_add(1, Ordering::Relaxed);
         let wal_limit = (store.opts.checkpoint_pages * PAGE_SIZE * 4) as u64;
-        if logged >= store.opts.checkpoint_pages || self.writer.wal_len >= wal_limit {
+        if logged >= store.opts.checkpoint_pages || wal_len >= wal_limit {
             // The commit is already durable. A checkpoint failure only stops later writes.
             let _ = store.checkpoint_locked(&mut self.writer);
         }

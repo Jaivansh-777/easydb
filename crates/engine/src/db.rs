@@ -23,6 +23,8 @@ pub struct Options {
     pub sync: bool,
     #[doc(hidden)]
     pub checkpoint_pages: usize,
+    #[doc(hidden)]
+    pub disk_hook: Option<DiskHook>,
 }
 
 impl Default for Options {
@@ -33,6 +35,7 @@ impl Default for Options {
             query_timeout: Some(Duration::from_secs(10)),
             sync: true,
             checkpoint_pages: 1000,
+            disk_hook: None,
         }
     }
 }
@@ -54,8 +57,9 @@ pub struct Stats {
 /// An open database. Share it between threads behind an `Arc`.
 ///
 /// Isolation: write transactions run one at a time, and each read runs against one committed
-/// state, so transactions are serializable. Readers do not wait while a writer works; they wait
-/// only for the short moment when a commit is published.
+/// state, so transactions are serializable. Readers do not wait while a writer works. Publishing a
+/// commit is short, but it waits for reads that are already running, and new reads wait behind it.
+/// So one slow read together with a commit can delay other reads until the slow one ends.
 pub struct Database {
     store: Store,
     opts: Options,
@@ -82,6 +86,7 @@ impl Database {
                 cache_pages: opts.cache_bytes / PAGE_SIZE,
                 checkpoint_pages: opts.checkpoint_pages.max(1),
                 sync: opts.sync,
+                hook: opts.disk_hook,
             },
         )?;
         Ok(Database {
@@ -186,7 +191,7 @@ impl Database {
 
     /// Writes a consistent copy to one file. Reads continue; commits wait until it is done.
     pub fn backup(&self, path: impl AsRef<Path>) -> Result<()> {
-        self.store.read().copy_to(path.as_ref())
+        self.store.read_long(|r| r.copy_to(path.as_ref()))
     }
 
     /// Replaces everything with a backup, atomically. The backup is fully checked first.
@@ -204,8 +209,9 @@ impl Database {
         Ok(report)
     }
 
+    /// Checks everything. Reads continue; commits wait until it is done.
     pub fn check(&self) -> Result<CheckReport> {
-        check::run(&self.store.read())
+        self.store.read_long(|r| check::run(r))
     }
 
     /// Moves logged changes into the data file. This also happens automatically.
@@ -263,5 +269,34 @@ impl Transaction<'_> {
         let r = exec::create_if_missing(&mut self.tx, s);
         self.note(r)?;
         self.execute(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    /// Backups and checks use `read_long`. A commit that arrived during one used to queue for the
+    /// lock that readers need, and every read after it waited for the whole backup.
+    #[test]
+    fn reads_continue_while_a_backup_runs_and_a_commit_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = &Database::open(dir.path()).unwrap();
+        db.query("add item with n 1", &Params::new()).unwrap();
+        std::thread::scope(|s| {
+            let (tx, rx) = channel();
+            db.store
+                .read_long(|_| {
+                    s.spawn(|| db.query("add item with n 2", &Params::new()).unwrap());
+                    std::thread::sleep(Duration::from_millis(100));
+                    s.spawn(move || tx.send(db.collections().unwrap()[0].records));
+                    // The commit is still waiting, and the read did not wait for it.
+                    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+                    Ok(())
+                })
+                .unwrap();
+        });
+        assert_eq!(db.collections().unwrap()[0].records, 2);
     }
 }

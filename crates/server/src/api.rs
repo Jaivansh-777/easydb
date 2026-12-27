@@ -215,10 +215,21 @@ fn ms(start: Instant) -> f64 {
 
 // ---------------------------------------------------------------- collections
 
+/// The schema helps a form that only adds records; how many records exist does not.
+fn described(who: &Principal, c: &CollectionInfo) -> Json {
+    let mut j = c.to_json();
+    if !who.can(&c.name, Action::Read)
+        && let Some(o) = j.as_object_mut()
+    {
+        o.shift_remove("records");
+    }
+    j
+}
+
 async fn list_collections(State(app): Ctx, Extension(who): Who) -> Out {
     let list = run(&app, |a| Ok(a.db.collections()?)).await?;
     Ok(Reply(
-        json!({ "collections": list.iter().filter(|c| who.sees(&c.name)).map(CollectionInfo::to_json).collect::<Vec<_>>() }),
+        json!({ "collections": list.iter().filter(|c| who.sees(&c.name)).map(|c| described(&who, c)).collect::<Vec<_>>() }),
     ))
 }
 
@@ -238,7 +249,8 @@ async fn get_collection(State(app): Ctx, Extension(who): Who, Path(c): Path<Stri
         who.need(&c, Action::Read)?;
     }
     run(&app, move |a| {
-        Ok(Reply(hide_names(&who, a.db.collection(&c))?.to_json()))
+        let c = hide_names(&who, a.db.collection(&c))?;
+        Ok(Reply(described(&who, &c)))
     })
     .await
 }
@@ -699,7 +711,11 @@ async fn patch_settings(State(app): Ctx, Extension(who): Who, Input(j): Input) -
     run(&app, move |a| {
         let mut c = a.config.write();
         if let Some(path) = &a.config_path {
-            next.save(path)?;
+            // The running settings may differ from the file: --host, and a resolved dataDir.
+            let mut file = crate::Config::load(path)?;
+            file.allowed_origins = next.allowed_origins.clone();
+            file.rate_limit_per_minute = next.rate_limit_per_minute;
+            file.save(path)?;
         }
         *c = next;
         a.auth.audit(&who.name, "Changed settings")?;
@@ -825,7 +841,10 @@ async fn upload_backup(State(app): Ctx, Extension(who): Who, body: Body) -> Out 
     let (name, path) = new_backup(&app, "uploaded")?;
     let tmp = path.with_extension("part");
     let save = async {
-        let mut f = tokio::fs::File::create(&tmp).await.map_err(Error::from)?;
+        let mut o = private_file();
+        o.create_new(true);
+        let f = tokio::fs::OpenOptions::from(o).open(&tmp).await;
+        let mut f = f.map_err(Error::from)?;
         let (mut stream, mut total) = (body.into_data_stream(), 0u64);
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| bad("The upload was interrupted"))?;
@@ -1027,6 +1046,8 @@ async fn guard(
         let source = who.as_ref().map_or("Unknown key", |p| {
             if p.dashboard { "Dashboard" } else { &p.name }
         });
+        // Anyone who reaches the port can cause an entry, so its size is limited.
+        let path: String = path.chars().take(200).collect();
         app.activity.add(json!({
             "at": Value::Date(value::now_ms()).to_json(), "who": source, "method": method.as_str(), "path": path,
             "status": res.status().as_u16(), "ms": ms(start), "error": failure,

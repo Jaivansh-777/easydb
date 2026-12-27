@@ -567,3 +567,47 @@ proptest! {
         db.check().unwrap();
     }
 }
+
+/// Many writers race for the same unique values and the same ids: exactly one wins each.
+#[test]
+fn concurrent_writers_cannot_create_duplicates() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    db.create_collection(&def(
+        json!({"name": "users", "fields": [{"name": "email", "type": "string", "unique": true}]}),
+    ))
+    .unwrap();
+    let start = std::sync::Barrier::new(8);
+    let wins: usize = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let (db, start) = (&db, &start);
+                s.spawn(move || {
+                    start.wait();
+                    let mut won = 0;
+                    for i in 0..60 {
+                        // Odd rounds race for the email, even rounds for the id.
+                        let (id, email) = if i % 2 == 1 {
+                            (format!("{t}-{i}"), format!("{i}@x"))
+                        } else {
+                            (format!("same-{i}"), format!("{t}-{i}@x"))
+                        };
+                        let r = Value::from_json(&json!({"id": id, "email": email})).unwrap();
+                        match db.execute(&Statement::Add {
+                            collection: "users".into(),
+                            records: vec![r],
+                        }) {
+                            Ok(_) => won += 1,
+                            Err(e) => assert_eq!(e.code, ErrorCode::Unique),
+                        }
+                    }
+                    won
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).sum()
+    });
+    assert_eq!(wins, 60);
+    assert_eq!(db.collection("users").unwrap().records, 60);
+    db.check().unwrap();
+}

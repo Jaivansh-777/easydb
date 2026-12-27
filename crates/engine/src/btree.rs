@@ -32,6 +32,9 @@ impl ValueRef<'_> {
         match *self {
             ValueRef::Inline(b) => Ok(b.to_vec()),
             ValueRef::Overflow { len, first } => {
+                if u64::from(len) > u64::from(p.header().page_count) * OVERFLOW_DATA as u64 {
+                    return Err(Error::corrupt("A large value has the wrong length"));
+                }
                 let mut out = Vec::with_capacity(len as usize);
                 let mut next = first;
                 while next != 0 && out.len() < len as usize {
@@ -77,6 +80,46 @@ fn tree_page(p: &impl Pages, id: PageId) -> Result<Page> {
         return Err(Error::corrupt(format!("Page {id} is not part of a tree")));
     }
     Ok(page)
+}
+
+/// Checks that everything on a page stays inside it. A checksum only proves that a page did not
+/// change since it was written, not that EasyDB wrote it, so every page is checked when it is
+/// read from a file. The code below relies on this and does not check again.
+pub fn validate(b: &PageBuf, id: PageId) -> Result<()> {
+    let ok = match b[4] {
+        T_FREE => true,
+        T_OVERFLOW => (1..=OVERFLOW_DATA).contains(&(get_u32(b, 12) as usize)),
+        kind @ (T_LEAF | T_INTERNAL) => {
+            let head = if kind == T_LEAF { 7 } else { 6 };
+            let cells = PAGE_HEADER + count(b) * 2;
+            let size = |i: usize| -> Option<usize> {
+                let at = cell_at(b, i);
+                if at < cells || at + head > PAGE_SIZE {
+                    return None;
+                }
+                let key = get_u16(b, at) as usize;
+                let value = match (kind, b[at + head - 1]) {
+                    (T_INTERNAL, _) => 0,
+                    (_, 0) => get_u32(b, at + 2) as usize,
+                    (_, 1) => 4,
+                    _ => return None,
+                };
+                let len = head + key + value;
+                (key <= MAX_KEY && value <= PAGE_SIZE && at + len <= PAGE_SIZE).then_some(len + 2)
+            };
+            // Cells that overlap could not be written back to one page.
+            cells <= PAGE_SIZE
+                && (0..count(b))
+                    .try_fold(0, |sum, i| Some(sum + size(i)?))
+                    .is_some_and(|sum| sum <= CAPACITY)
+        }
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::corrupt(format!("Page {id} is damaged")).hint("Restore from your latest backup"))
+    }
 }
 
 fn count(page: &PageBuf) -> usize {
@@ -562,6 +605,9 @@ fn check_rec(
         }
     };
     claim(seen, id)?;
+    if depth > MAX_HEIGHT {
+        return Err(Error::corrupt("A tree is too deep"));
+    }
     let in_order = |keys: &[&[u8]]| {
         keys.windows(2).all(|w| w[0] < w[1])
             && lo.is_none_or(|l| keys.first().is_none_or(|k| *k >= l))
@@ -622,7 +668,7 @@ mod tests {
             pad in 0usize..700,
         ) {
             let dir = tempfile::tempdir().unwrap();
-            let store = Store::open(dir.path(), StoreOptions { cache_pages: 64, checkpoint_pages: 50, sync: false }).unwrap();
+            let store = Store::open(dir.path(), StoreOptions { cache_pages: 64, checkpoint_pages: 50, sync: false, hook: None }).unwrap();
             let mut model: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
             let mut tx = store.write().unwrap();
             let root = create(&mut tx).unwrap();

@@ -13,19 +13,44 @@ struct Running {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-fn start_with(dir: tempfile::TempDir, change: impl FnOnce(&mut Config)) -> Running {
-    let mut config = Config {
+/// The running configuration, and the file it is saved to.
+struct Setup {
+    config: Config,
+    config_path: Option<std::path::PathBuf>,
+}
+impl std::ops::Deref for Setup {
+    type Target = Config;
+    fn deref(&self) -> &Config {
+        &self.config
+    }
+}
+impl std::ops::DerefMut for Setup {
+    fn deref_mut(&mut self) -> &mut Config {
+        &mut self.config
+    }
+}
+
+fn start_with(dir: tempfile::TempDir, change: impl FnOnce(&mut Setup)) -> Running {
+    let config = Config {
         data_dir: dir.path().join("data"),
         api_port: 0,
         dashboard_port: 0,
         ..Config::default()
     };
-    change(&mut config);
+    let mut setup = Setup {
+        config,
+        config_path: None,
+    };
+    change(&mut setup);
+    let Setup {
+        config,
+        config_path,
+    } = setup;
     let data = config.data_dir.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let thread = std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
-            let s = Server::start(config, None).await.unwrap();
+            let s = Server::start(config, config_path).await.unwrap();
             let key = s.app().first_key().unwrap().unwrap_or_default();
             tx.send((s.api_url().unwrap(), s.dashboard_url().unwrap(), key))
                 .unwrap();
@@ -35,7 +60,7 @@ fn start_with(dir: tempfile::TempDir, change: impl FnOnce(&mut Config)) -> Runni
     let (api, dashboard, admin) = rx.recv().unwrap();
     let info: Json =
         serde_json::from_str(&std::fs::read_to_string(data.join("server.json")).unwrap()).unwrap();
-    let strip = |u: String| u.replace("http://localhost", "127.0.0.1");
+    let strip = |u: String| u.replace("http://", "").replace("localhost", "127.0.0.1");
     Running {
         api: strip(api),
         dashboard: strip(dashboard),
@@ -759,4 +784,131 @@ fn settings_change_while_running() {
         assert_eq!(s.call(&s.admin, "PATCH", "/v1/settings", bad).status, 400);
     }
     s.stop();
+}
+
+/// Saving settings used to write the running configuration: a `--host` given once became
+/// permanent, and a relative dataDir was resolved twice and no longer found.
+#[test]
+fn saving_settings_changes_nothing_else_in_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("easydb.json");
+    std::fs::write(&file, r#"{"dataDir": "data", "host": "localhost"}"#).unwrap();
+    let r = start_with(dir, |c| c.config_path = Some(file.clone()));
+    r.ok(
+        "PATCH",
+        "/v1/settings",
+        json!({ "rateLimitPerMinute": 500 }),
+    );
+    let saved: Json = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["rateLimitPerMinute"], 500);
+    assert_eq!(saved["dataDir"], "data");
+    assert_eq!(saved["host"], "localhost");
+    assert_eq!(saved["apiPort"], 8081);
+    assert_eq!(
+        r.ok("GET", "/v1/settings", Json::Null)["rateLimitPerMinute"],
+        500
+    );
+    // A file that was broken by hand meanwhile is reported and left alone.
+    std::fs::write(&file, "{oops").unwrap();
+    let res = r.call(
+        &r.admin,
+        "PATCH",
+        "/v1/settings",
+        json!({ "rateLimitPerMinute": 600 }),
+    );
+    assert_eq!(res.status, 400);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{oops");
+    assert_eq!(
+        r.ok("GET", "/v1/settings", Json::Null)["rateLimitPerMinute"],
+        500
+    );
+    r.stop();
+}
+
+#[test]
+fn permissions_need_real_collection_names() {
+    let r = start();
+    for name in ["a.b", "$x", "", "two words", "x/y"] {
+        let body = json!({ "name": "k", "permissions": { name: ["read"] } });
+        let res = r.call(&r.admin, "POST", "/v1/keys", body);
+        assert_eq!(
+            (res.status, res.code().as_str()),
+            (400, "BAD_REQUEST"),
+            "{name}"
+        );
+    }
+    r.key(json!({ "*": ["read"], "blog-posts": ["create"] }));
+    r.stop();
+}
+
+#[test]
+fn a_key_without_read_access_does_not_learn_how_many_records_exist() {
+    let r = start();
+    r.ok("POST", "/v1/query", json!({ "query": "add lead with n 1" }));
+    let website = r.key(json!({ "leads": ["create"] }));
+    for path in ["/v1/collections", "/v1/collections/leads"] {
+        let j = r.call(&website, "GET", path, Json::Null).json().to_string();
+        assert!(
+            j.contains("leads") && !j.contains("\"records\""),
+            "{path}: {j}"
+        );
+    }
+    let reader = r.key(json!({ "leads": ["read"] }));
+    assert_eq!(
+        r.call(&reader, "GET", "/v1/collections/leads", Json::Null)
+            .json()["records"],
+        1
+    );
+    r.stop();
+}
+
+/// `localhost` can mean ::1, where another user of this machine could be listening for the token.
+#[test]
+fn addresses_name_the_exact_interface() {
+    let r = start();
+    let info = std::fs::read_to_string(r.dir.path().join("data/server.json")).unwrap();
+    let info: Json = serde_json::from_str(&info).unwrap();
+    for k in ["api", "dashboard"] {
+        assert!(
+            info[k].as_str().unwrap().starts_with("http://127.0.0.1:"),
+            "{info}"
+        );
+    }
+    r.stop();
+}
+
+#[cfg(unix)]
+#[test]
+fn uploaded_backups_are_private_and_long_paths_are_not_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = start();
+    let up = r.ok("POST", "/v1/backups/upload", json!("not a backup"));
+    let name = up["name"].as_str().unwrap();
+    let file = r.dir.path().join("data/backups").join(name);
+    assert_eq!(
+        std::fs::metadata(file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let res = r.call(
+        &r.admin,
+        "POST",
+        &format!("/v1/backups/{name}/restore"),
+        Json::Null,
+    );
+    assert_eq!((res.status, res.code().as_str()), (400, "BAD_BACKUP"));
+
+    r.call(
+        "wrong",
+        "GET",
+        &format!("/v1/{}", "x".repeat(5000)),
+        Json::Null,
+    );
+    let activity = r.ok("GET", "/v1/activity", Json::Null);
+    let longest = activity["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["path"].as_str().unwrap().len());
+    assert!(longest.max().unwrap() <= 210);
+    r.stop();
 }

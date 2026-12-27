@@ -491,9 +491,13 @@ fn backup(c: &Client, file: Option<&Path>) -> Result<(), Fail> {
         .create_new(true)
         .open(&target)
         .map_err(io)?;
+    // Half a backup must not be left under a name that looks finished.
     f.write_all(&bytes)
         .and_then(|()| f.sync_all())
-        .map_err(io)?;
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&target);
+            io(e)
+        })?;
     // The copy inside the data folder was only a step on the way to this file.
     c.call("DELETE", &format!("/v1/backups/{name}"), Json::Null)?;
     println!(
@@ -533,7 +537,7 @@ fn restore(c: &Client, file: &Path, yes: bool) -> Result<(), Fail> {
     let result = progress("Restoring", || {
         c.call("POST", &format!("/v1/backups/{name}/restore"), Json::Null)
     });
-    c.call("DELETE", &format!("/v1/backups/{name}"), Json::Null)?;
+    let cleaned = c.call("DELETE", &format!("/v1/backups/{name}"), Json::Null);
     let r = result?;
     println!(
         "Restored. Records: {}, collections: {}",
@@ -543,7 +547,7 @@ fn restore(c: &Client, file: &Path, yes: bool) -> Result<(), Fail> {
         "The previous data was kept as backup {}",
         r["previousDataSavedAs"].as_str().unwrap_or("")
     );
-    Ok(())
+    cleaned.map(|_| ())
 }
 
 fn keys(c: &Client, k: &Keys) -> Result<(), Fail> {

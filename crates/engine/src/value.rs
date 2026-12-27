@@ -135,6 +135,25 @@ impl Value {
         }
     }
 
+    /// Refuses what could be saved but not read back: too deep, unusable names, or not a number.
+    /// Parts can each be fine and still break a limit together, so whole records are checked.
+    pub(crate) fn check_shape(&self, depth: usize) -> Result<()> {
+        if depth > MAX_DEPTH {
+            return Err(too_deep());
+        }
+        match self {
+            Value::Number(n) if !n.is_finite() => Err(Error::invalid(format!(
+                "{n} is not a number EasyDB can store"
+            ))),
+            Value::Array(a) => a.iter().try_for_each(|v| v.check_shape(depth + 1)),
+            Value::Object(o) => o.iter().try_for_each(|(k, v)| {
+                check_field_name(k)?;
+                v.check_shape(depth + 1)
+            }),
+            _ => Ok(()),
+        }
+    }
+
     /// Converts JSON into a value. `{"$date": "2026-01-31"}` becomes a date.
     pub fn from_json(json: &Json) -> Result<Value> {
         Self::from_json_at(json, 0)
@@ -142,9 +161,7 @@ impl Value {
 
     fn from_json_at(json: &Json, depth: usize) -> Result<Value> {
         if depth > MAX_DEPTH {
-            return Err(Error::invalid(format!(
-                "Data is nested more than {MAX_DEPTH} levels deep"
-            )));
+            return Err(too_deep());
         }
         Ok(match json {
             Json::Null => Value::Null,
@@ -212,6 +229,10 @@ impl Value {
             ),
         }
     }
+}
+
+fn too_deep() -> Error {
+    Error::invalid(format!("Data is nested more than {MAX_DEPTH} levels deep"))
 }
 
 /// Rejects whole numbers that would silently lose digits, and turns -0 into 0.

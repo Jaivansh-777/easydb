@@ -103,39 +103,59 @@ impl FieldDef {
             .get("name")
             .and_then(Json::as_str)
             .ok_or_else(|| Error::invalid("A field needs a name"))?;
-        check_field_name(name)?;
-        if name == "id" {
-            return Err(Error::invalid(
-                "Every record already has an 'id' field, so it cannot be defined",
-            ));
-        }
         let kind = match o.get("type") {
             None => FieldType::Any,
             Some(t) => FieldType::parse(t.as_str().unwrap_or("?"))?,
         };
-        let unique = flag(o, "unique")?;
         let mut def = FieldDef {
             name: name.to_string(),
             kind,
             required: flag(o, "required")?,
-            unique,
-            indexed: unique || flag(o, "indexed")?,
+            unique: flag(o, "unique")?,
+            indexed: flag(o, "indexed")?,
             default: None,
         };
-        if def.indexed && matches!(kind, FieldType::Array | FieldType::Object) {
-            return Err(Error::invalid(format!(
-                "'{name}' is a {} field, which cannot be indexed or unique",
-                kind.as_str()
-            )));
-        }
         def.default = match o.get("default") {
             None | Some(Json::Null) => None,
             Some(Json::String(s)) if kind == FieldType::Date && s == "now" => {
                 Some(DefaultValue::Now)
             }
-            Some(v) => Some(DefaultValue::Value(def.accept(Value::from_json(v)?)?)),
+            Some(v) => Some(DefaultValue::Value(Value::from_json(v)?)),
         };
-        Ok(def)
+        def.checked()
+    }
+
+    /// Applies every rule about field definitions. Definitions can come from JSON or from Rust.
+    pub(crate) fn checked(mut self) -> Result<FieldDef> {
+        check_field_name(&self.name)?;
+        if self.name == "id" {
+            return Err(Error::invalid(
+                "Every record already has an 'id' field, so it cannot be defined",
+            ));
+        }
+        self.indexed |= self.unique;
+        if self.indexed && matches!(self.kind, FieldType::Array | FieldType::Object) {
+            return Err(Error::invalid(format!(
+                "'{}' is a {} field, which cannot be indexed or unique",
+                self.name,
+                self.kind.as_str()
+            )));
+        }
+        self.default = match self.default.take() {
+            Some(DefaultValue::Now) if self.kind != FieldType::Date => {
+                return Err(Error::invalid(format!(
+                    "'{}' is not a date field, so its default cannot be now",
+                    self.name
+                )));
+            }
+            Some(DefaultValue::Value(v)) => {
+                // The default sits one level down in each record.
+                v.check_shape(1)?;
+                Some(DefaultValue::Value(self.accept(v)?))
+            }
+            other => other,
+        };
+        Ok(self)
     }
 
     pub fn to_json(&self) -> Json {
@@ -374,6 +394,37 @@ impl Collection {
     }
 }
 
+/// Checks that a stored description follows the same rules as a new one.
+pub fn check(c: &Collection) -> Result<()> {
+    let bad = |why: String| {
+        Error::corrupt(format!(
+            "The description of '{}' is damaged: {why}",
+            c.info.name
+        ))
+    };
+    check_name(&c.info.name).map_err(|e| bad(e.message))?;
+    let mut indexed = vec![];
+    for (i, f) in c.info.fields.iter().enumerate() {
+        if c.info.fields[..i].iter().any(|g| g.name == f.name) {
+            return Err(bad(format!("the field '{}' is listed twice", f.name)));
+        }
+        let same = f.clone().checked().map_err(|e| bad(e.message))?;
+        if same != *f {
+            return Err(bad(format!("the field '{}' is not valid", f.name)));
+        }
+        if f.indexed {
+            indexed.push(&f.name);
+        }
+    }
+    let mut stored: Vec<_> = c.indexes.iter().map(|(f, _)| f).collect();
+    stored.sort();
+    indexed.sort();
+    if stored != indexed {
+        return Err(bad("its indexes do not match its fields".into()));
+    }
+    Ok(())
+}
+
 pub fn list(p: &impl Pages) -> Result<Vec<Collection>> {
     let mut out = vec![];
     btree::scan(
@@ -382,8 +433,9 @@ pub fn list(p: &impl Pages) -> Result<Vec<Collection>> {
         Bound::Unbounded,
         Bound::Unbounded,
         false,
-        &mut |_, v| {
-            let c = Collection::from_value(from_bytes(&v.load(p)?)?);
+        &mut |key, v| {
+            let c = Collection::from_value(from_bytes(&v.load(p)?)?)
+                .filter(|c| c.info.name.as_bytes() == key);
             out.push(c.ok_or_else(|| Error::corrupt("A collection description is damaged"))?);
             Ok(ControlFlow::Continue(()))
         },
@@ -482,9 +534,11 @@ pub fn create(p: &mut impl PagesMut, def: &CollectionDef) -> Result<Collection> 
             "A schema can have at most {MAX_FIELDS} fields"
         )));
     }
+    let fields = def.fields.iter().cloned().map(FieldDef::checked);
+    let fields = fields.collect::<Result<Vec<_>>>()?;
     let mut indexes = vec![];
-    for (i, f) in def.fields.iter().enumerate() {
-        if def.fields[..i].iter().any(|g| g.name == f.name) {
+    for (i, f) in fields.iter().enumerate() {
+        if fields[..i].iter().any(|g| g.name == f.name) {
             return Err(Error::invalid(format!(
                 "The field '{}' is listed twice",
                 f.name
@@ -497,7 +551,7 @@ pub fn create(p: &mut impl PagesMut, def: &CollectionDef) -> Result<Collection> 
     let c = Collection {
         info: CollectionInfo {
             name: def.name.clone(),
-            fields: def.fields.clone(),
+            fields,
             strict: def.strict,
             records: 0,
             created_at: now_ms(),
