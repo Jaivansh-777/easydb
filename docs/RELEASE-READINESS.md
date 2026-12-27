@@ -1,20 +1,21 @@
 # Release readiness
 
-Review of EasyDB 0.1.0-rc.1 on 2026-12-27, on one Linux machine. Nothing has been published, pushed or deployed.
+Review of EasyDB 0.1.0-rc.1 on 2026-12-27, on one Linux machine and in GitHub Actions.
 
-**Verdict: ready for a public 0.1.0 marked as a pre-release, once the blockers below are cleared. Not ready for data that has no other copy.** There has been no production use, no outside review and no power-loss test on real hardware.
+**Verdict: good enough for a public pre-release. Not ready for data that has no other copy.** There has been no production use, no outside review and no power-loss test on real hardware.
 
-## Blockers
+## Open before a stable release
 
-1. **CI has never run.** `.github/workflows/ci.yml` is written and every script it calls passes here, but GitHub has not executed it.
-2. **Private vulnerability reports must be switched on** in the repository settings before the repository becomes public. `SECURITY.md` sends people there.
-3. **The SDK cannot be published under its present name.** On npm the package `easydb` and the scope `@easydb` belong to someone else. Until it is renamed it is installed from the archive or the source, which works. Recommended: a scope that matches the owner's account, such as `@jaivansh-777/easydb`. That scope did not exist on 2026-12-27, but only registering it proves that it is free.
+1. **Power loss** is only simulated. It has to be tested on a device that really loses unsynced writes.
+2. **The SDK cannot be published under its present name.** On npm the package `easydb` and the scope `@easydb` belong to someone else. Until it is renamed it is installed from the archive or the source, which works. Recommended: a scope that matches the owner's account, such as `@jaivansh-777/easydb`. That scope did not exist on 2026-12-27, but only registering it proves that it is free.
+3. **macOS and Windows** are untested.
+4. **An outside security review** has not happened.
 
-Cleared since the first review: the Rust tests pass on 1.89, the oldest declared version, and no dependency has a known vulnerability.
+Cleared: CI passes on GitHub, private vulnerability reports are switched on, the Rust tests pass on 1.89, the oldest declared version, and no dependency has a known vulnerability.
 
 ## Recommended version
 
-`0.1.0-rc.1` now, then `0.1.0` marked as a pre-release. The file format and the API can still change before 1.0.
+`0.1.0-rc.1` as a pre-release now, then `0.1.0`, also marked as a pre-release. The file format and the API can still change before 1.0.
 
 License: MIT, already in place. All 109 parts in the release archive carry their own license text, and the ones found are permissive. This is not legal advice.
 

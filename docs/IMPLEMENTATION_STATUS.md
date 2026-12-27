@@ -19,7 +19,7 @@ Version 0.1.0-rc.1. "Tested" means an automated test in this repository runs it.
 | JavaScript SDK, ESM, CommonJS, types | Tested against the real program | `sdk/js/test` |
 | Dashboard | Tested in Chromium, light, dark and phone width | `dashboard/test` |
 | Example apps | Tested, including bookings and renewals at the same moment | `examples/test.mjs` |
-| CI workflow | Written, **never run**: the repository is not on GitHub yet. `scripts/test.sh`, which it calls, passes here | `.github/workflows/ci.yml` |
+| CI workflow | Runs on GitHub for every push: all tests, Rust 1.89, known vulnerabilities, and an archive that is installed and tried | `.github/workflows/ci.yml` |
 | Rust 1.89, the oldest version declared | Tested: all Rust tests pass | CI job `oldest-rust` |
 | macOS, Windows | **Not tested** | |
 | Production use | **None yet** | |

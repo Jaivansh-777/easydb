@@ -1,5 +1,7 @@
 # EasyDB
 
+[![CI](https://github.com/Jaivansh-777/easydb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jaivansh-777/easydb/actions/workflows/ci.yml)
+
 A small database server with its own storage engine, written in Rust. It stores JSON-like records, answers queries written in plain English words or as structured JSON, and comes as one program with an HTTP API, a dashboard and a command line.
 
 ```text
