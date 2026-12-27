@@ -1,19 +1,20 @@
 # Release readiness
 
-Review of EasyDB 0.1.0 on 2026-12-27, on one Linux machine. Nothing has been published, pushed or deployed.
+Review of EasyDB 0.1.0-rc.1 on 2026-12-27, on one Linux machine. Nothing has been published, pushed or deployed.
 
 **Verdict: ready for a public 0.1.0 marked as a pre-release, once the blockers below are cleared. Not ready for data that has no other copy.** There has been no production use, no outside review and no power-loss test on real hardware.
 
 ## Blockers
 
-1. **CI has never run.** `.github/workflows/ci.yml` is written and the script it calls passes here, but GitHub has not executed it.
-2. **Rust 1.89 is untested.** It is declared as the oldest version, because the dependencies need it. Only 1.99 was used. The CI job `oldest-rust` answers this. If it fails, raise the declared version.
-3. **Private vulnerability reports must be switched on** in the repository settings. `SECURITY.md` sends people there.
-4. **The name needs a decision by the owner.** The npm package `easydb` belongs to another project. The SDK is called `@easydb/client` here, is not published, and that npm scope has not been claimed.
+1. **CI has never run.** `.github/workflows/ci.yml` is written and every script it calls passes here, but GitHub has not executed it.
+2. **Private vulnerability reports must be switched on** in the repository settings before the repository becomes public. `SECURITY.md` sends people there.
+3. **The SDK cannot be published under its present name.** On npm the package `easydb` and the scope `@easydb` belong to someone else. Until it is renamed it is installed from the archive or the source, which works. Recommended: a scope that matches the owner's account, such as `@jaivansh-777/easydb`. That scope did not exist on 2026-12-27, but only registering it proves that it is free.
+
+Cleared since the first review: the Rust tests pass on 1.89, the oldest declared version, and no dependency has a known vulnerability.
 
 ## Recommended version
 
-`0.1.0`, marked as a pre-release. The file format and the API can still change before 1.0.
+`0.1.0-rc.1` now, then `0.1.0` marked as a pre-release. The file format and the API can still change before 1.0.
 
 License: MIT, already in place. All 109 parts in the release archive carry their own license text, and the ones found are permissive. This is not legal advice.
 
@@ -80,11 +81,14 @@ Run with rustc 1.99.0 and Node 24.22.2. No test is disabled or skipped.
 | `npm --prefix dashboard test` | 12 passed, 0 failed |
 | `SLOWDOWN=12 npm --prefix dashboard test` | 12 passed, 0 failed (separate run) |
 | `scripts/release.sh` in a fresh clone | Passed. Archive of 2.7 MB; checksum and first run verified |
+| `scripts/try-release.sh dist/easydb-*.tar.gz` | Passed. Installs the archive in an empty home folder and follows the README, including its JavaScript example and the three apps |
+| `rustup run 1.89 cargo test --locked --workspace` | 67 passed, 0 failed |
+| `scripts/audit.sh` | Passed |
 | `cargo install` and [Getting started](docs/GETTING_STARTED.md) with an empty home folder | Passed. Crates came from the local download cache |
 
 During the review the dashboard tests failed several times on a busy machine. The causes were a waiting limit of 5 seconds, one test that did not wait for the table, and the paging bug above. All three are fixed. With 24 busy processes on 8 threads the old tests did not finish at all, and that extreme was not repeated.
 
-`npm audit` found nothing in the dashboard's production packages, the SDK or the examples. Rust dependencies were **not** checked against the advisory database, because `cargo-audit` is not installed.
+`scripts/audit.sh` found no known vulnerability on 2026-12-27: `cargo audit` 0.23.0 over 167 Rust packages, and `npm audit` over the dashboard, the SDK and the examples, development packages included.
 
 ## Benchmark results
 
@@ -121,7 +125,7 @@ The [threat model](docs/THREAT_MODEL.md) has the complete list.
 
 ## Installation
 
-With Rust and Node 22 or newer, in the project folder:
+From a release archive, copy the program `easydb` to `~/.local/bin`. [Details](docs/INSTALLATION.md). From source, with Rust 1.89 and Node 22 or newer:
 
 ```sh
 npm --prefix dashboard ci && npm --prefix dashboard run build
