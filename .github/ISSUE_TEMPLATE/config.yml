@@ -1,0 +1,4 @@
+contact_links:
+  - name: Security problem
+    url: https://github.com/Jaivansh-777/easydb/security/advisories/new
+    about: Report vulnerabilities privately, not in a public issue.
